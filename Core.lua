@@ -388,22 +388,22 @@ function TG:RefreshLibraryUI()
         btn:Hide()
     end
 
-    local yOffset = -56
+    local yOffset = -46
     for i, game in ipairs(self.games) do
         local btn = libPanel.buttons[i]
         if not btn then
             btn = CreateFrame("Button", nil, libPanel, "BackdropTemplate")
-            btn:SetSize(CONTENT_WIDTH - 36, 44)
+            btn:SetSize(CONTENT_WIDTH - 36, 35)
             btn:SetBackdrop({
                 bgFile = "Interface\\Buttons\\WHITE8X8",
                 edgeFile = "Interface\\Buttons\\WHITE8X8",
                 edgeSize = 1,
             })
-            btn.title = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            btn.title:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -7)
+            btn.title = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            btn.title:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -4)
 
-            btn.desc = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            btn.desc:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 10, 7)
+            btn.desc = btn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+            btn.desc:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 10, 4)
             btn.desc:SetTextColor(0.75, 0.78, 0.85)
 
             btn.badge = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -451,7 +451,7 @@ function TG:RefreshLibraryUI()
         end)
 
         btn:Show()
-        yOffset = yOffset - 49
+        yOffset = yOffset - 38
     end
 end
 

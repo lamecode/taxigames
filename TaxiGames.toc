@@ -17,3 +17,5 @@ Games\TicTacToe.lua
 Games\KoboldMines.lua
 Games\Serpent.lua
 Games\ArcaneLights.lua
+Games\LeylineUntangle.lua
+Games\RuneMatch.lua

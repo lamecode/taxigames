@@ -42,7 +42,7 @@ local function CountLit(g)
     return n
 end
 
-local function GeneratePuzzle(level)
+local function GeneratePuzzle()
     local g = {}
     for r = 1, SIZE do
         g[r] = {}
@@ -50,7 +50,7 @@ local function GeneratePuzzle(level)
             g[r][c] = false
         end
     end
-    local steps = math.min(18, 4 + level)
+    local steps = math.random(5, 8)
     for _ = 1, steps do
         ToggleAt(g, math.random(1, SIZE), math.random(1, SIZE))
     end

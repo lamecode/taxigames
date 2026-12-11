@@ -9,55 +9,13 @@ local PIPE_COLORS = {
     [6] = { 0.20, 0.88, 0.90 }, -- Cyan
 }
 
-local LEVELS = {
-    {
-        size = 5,
-        pairs = {
-            { {1,1}, {1,5} },
-            { {2,1}, {5,3} },
-            { {2,2}, {4,3} },
-            { {2,4}, {5,4} },
-        },
-    },
-    {
-        size = 5,
-        pairs = {
-            { {1,1}, {5,1} },
-            { {1,2}, {2,5} },
-            { {2,2}, {5,3} },
-            { {2,3}, {4,3} },
-            { {3,5}, {5,5} },
-        },
-    },
-    {
-        size = 5,
-        pairs = {
-            { {1,1}, {5,1} },
-            { {1,3}, {3,5} },
-            { {2,3}, {5,2} },
-            { {4,3}, {5,3} },
-        },
-    },
-    {
-        size = 6,
-        pairs = {
-            { {1,1}, {1,6} },
-            { {2,1}, {6,3} },
-            { {2,2}, {5,3} },
-            { {2,4}, {4,3} },
-            { {4,5}, {6,6} },
-        },
-    },
-    {
-        size = 6,
-        pairs = {
-            { {1,1}, {6,1} },
-            { {1,2}, {4,2} },
-            { {1,4}, {3,6} },
-            { {2,4}, {4,3} },
-            { {5,2}, {6,4} },
-            { {4,4}, {6,6} },
-        },
+local FALLBACK_PUZZLE = {
+    size = 5,
+    pairs = {
+        { {1,1}, {1,5} },
+        { {2,1}, {5,3} },
+        { {2,2}, {4,3} },
+        { {2,4}, {5,4} },
     },
 }
 
@@ -69,6 +27,7 @@ local game = {
 
 local state = {
     level = 1,
+    puzzle = nil,
     paths = {}, -- paths[colorIdx] = { {r,c}, ... }
     won = false,
 }
@@ -80,8 +39,134 @@ local activeColor = nil
 local isDragging = false
 local ui = {}
 
+local function GenerateRandomPuzzle()
+    local n = (math.random(1, 2) == 1) and 5 or 6
+    local maxColors = (n == 5) and math.random(4, 5) or math.random(5, 6)
+    local dirs = { {-1,0}, {1,0}, {0,-1}, {0,1} }
+
+    for _ = 1, 60 do
+        local visited = {}
+        for r = 1, n do
+            visited[r] = {}
+            for c = 1, n do
+                visited[r][c] = 0
+            end
+        end
+
+        local function UnvisitedNeighbors(r, c)
+            local list = {}
+            for _, d in ipairs(dirs) do
+                local nr, nc = r + d[1], c + d[2]
+                if nr >= 1 and nr <= n and nc >= 1 and nc <= n and visited[nr][nc] == 0 then
+                    table.insert(list, { nr, nc })
+                end
+            end
+            return list
+        end
+
+        local paths = {}
+        local remaining = n * n
+
+        while remaining > 0 and #paths < maxColors do
+            -- Pick unvisited cell with fewest unvisited neighbors
+            local bestCells = {}
+            local bestDeg = 99
+            for r = 1, n do
+                for c = 1, n do
+                    if visited[r][c] == 0 then
+                        local deg = #UnvisitedNeighbors(r, c)
+                        if deg < bestDeg then
+                            bestDeg = deg
+                            bestCells = { { r, c } }
+                        elseif deg == bestDeg then
+                            table.insert(bestCells, { r, c })
+                        end
+                    end
+                end
+            end
+            if #bestCells == 0 then break end
+            local start = bestCells[math.random(1, #bestCells)]
+            local pid = #paths + 1
+            local path = { start }
+            visited[start[1]][start[2]] = pid
+            remaining = remaining - 1
+
+            local targetLen = math.random(4, (n == 5) and 7 or 9)
+            local cur = start
+            while #path < targetLen do
+                local nbs = UnvisitedNeighbors(cur[1], cur[2])
+                if #nbs == 0 then break end
+                -- Warnsdorff: prefer neighbors with fewest onward moves, ties random
+                local scored = {}
+                local minDeg = 99
+                for _, nb in ipairs(nbs) do
+                    local d = #UnvisitedNeighbors(nb[1], nb[2])
+                    if d < minDeg then
+                        minDeg = d
+                        scored = { nb }
+                    elseif d == minDeg then
+                        table.insert(scored, nb)
+                    end
+                end
+                local nextCell = scored[math.random(1, #scored)]
+                table.insert(path, nextCell)
+                visited[nextCell[1]][nextCell[2]] = pid
+                remaining = remaining - 1
+                cur = nextCell
+            end
+            paths[pid] = path
+        end
+
+        -- Try to absorb any leftover unvisited cells into adjacent path endpoints
+        local changed = true
+        while remaining > 0 and changed do
+            changed = false
+            for pid, path in ipairs(paths) do
+                for _, endIdx in ipairs({ 1, #path }) do
+                    local ep = path[endIdx]
+                    local nbs = UnvisitedNeighbors(ep[1], ep[2])
+                    if #nbs > 0 then
+                        local pick = nbs[math.random(1, #nbs)]
+                        if endIdx == 1 then
+                            table.insert(path, 1, pick)
+                        else
+                            table.insert(path, pick)
+                        end
+                        visited[pick[1]][pick[2]] = pid
+                        remaining = remaining - 1
+                        changed = true
+                        break
+                    end
+                end
+            end
+        end
+
+        if remaining == 0 and #paths >= 4 then
+            local allLongEnough = true
+            for _, p in ipairs(paths) do
+                if #p < 3 then
+                    allLongEnough = false
+                    break
+                end
+            end
+            if allLongEnough then
+                local pairsList = {}
+                for i, p in ipairs(paths) do
+                    pairsList[i] = { { p[1][1], p[1][2] }, { p[#p][1], p[#p][2] } }
+                end
+                return { size = n, pairs = pairsList }
+            end
+        end
+    end
+
+    return TG.DeepCopy(FALLBACK_PUZZLE)
+end
+
 local function GetLevel()
-    return LEVELS[state.level] or LEVELS[1]
+    if not state.puzzle then
+        state.puzzle = GenerateRandomPuzzle()
+    end
+    return state.puzzle
 end
 
 local function IsEndpoint(r, c)
@@ -215,7 +300,7 @@ local function Render()
         stats.levelsCleared = (stats.levelsCleared or 0) + 1
     end
 
-    ui.levelText:SetText("Level " .. state.level .. " / " .. #LEVELS .. " (" .. n .. "x" .. n .. ")")
+    ui.levelText:SetText("Level " .. state.level .. " (" .. n .. "x" .. n .. ")")
     if state.won then
         TG:SetStatusText("Level Complete! 100% Covered")
         ui.nextLvlBtn:Show()
@@ -393,10 +478,10 @@ function game:Create(parent)
         end
     end
 
-    local prevBtn = TG:CreateFlatButton(f, 84, 24, "< Prev Level")
-    prevBtn:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -12)
-    prevBtn:SetScript("OnClick", function()
-        state.level = ((state.level - 2) % #LEVELS) + 1
+    local newPuzzleBtn = TG:CreateFlatButton(f, 92, 24, "New Puzzle")
+    newPuzzleBtn:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -12)
+    newPuzzleBtn:SetScript("OnClick", function()
+        state.puzzle = GenerateRandomPuzzle()
         state.paths = {}
         state.won = false
         Render()
@@ -413,7 +498,8 @@ function game:Create(parent)
     local nextLvlBtn = TG:CreateFlatButton(f, 96, 24, "Next Level >", { 0.18, 0.42, 0.24 })
     nextLvlBtn:SetPoint("TOPRIGHT", board, "BOTTOMRIGHT", 0, -12)
     nextLvlBtn:SetScript("OnClick", function()
-        state.level = (state.level % #LEVELS) + 1
+        state.level = state.level + 1
+        state.puzzle = GenerateRandomPuzzle()
         state.paths = {}
         state.won = false
         Render()
@@ -429,6 +515,7 @@ end
 
 function game:Reset()
     state.level = 1
+    state.puzzle = GenerateRandomPuzzle()
     state.paths = {}
     state.won = false
     Render()
@@ -437,6 +524,7 @@ end
 function game:LoadState(saved)
     if saved and saved.level then
         state.level = saved.level
+        state.puzzle = saved.puzzle or GenerateRandomPuzzle()
         state.paths = saved.paths or {}
         state.won = saved.won or false
         Render()
@@ -449,6 +537,7 @@ function game:SaveState()
     return {
         inProgress = true,
         level = state.level,
+        puzzle = TG.DeepCopy(state.puzzle),
         paths = TG.DeepCopy(state.paths),
         won = state.won,
     }
@@ -458,7 +547,7 @@ function game:GetStats()
     local stats = TG:GetStatsTable(self.id)
     local donePairs, totalPairs, pct = ComputeStats()
     return {
-        { label = "Level", value = state.level .. " / " .. #LEVELS },
+        { label = "Level", value = "#" .. state.level },
         { label = "Pairs Connected", value = donePairs .. " / " .. totalPairs },
         { label = "Area Covered", value = pct .. "%" },
         { label = "Levels Cleared", value = stats.levelsCleared or 0 },

@@ -1,0 +1,323 @@
+local _, TG = ...
+
+local MAX_NODES = 8
+local MAX_EDGES = 16
+local BOARD_SIZE = 330
+local RADIUS = 126
+
+local game = {
+    id = "leyline_untangle",
+    name = "Leyline Untangle",
+    description = "Swap leyline nodes until no lines cross each other.",
+}
+
+local state = {
+    level = 1,
+    numNodes = 7,
+    edges = {}, -- { {u, v}, ... }
+    pos = {},   -- pos[node] = slot (1..numNodes)
+    moves = 0,
+    won = false,
+}
+
+local selectedNode = nil
+local nodeBtns = {}
+local edgeLines = {}
+local ui = {}
+
+local function SlotCoords(slot, n)
+    local angle = (slot - 1) * (2 * math.pi / n) - (math.pi / 2)
+    return math.cos(angle) * RADIUS, math.sin(angle) * RADIUS
+end
+
+local function CCW(ax, ay, bx, by, cx, cy)
+    return (cy - ay) * (bx - ax) > (by - ay) * (cx - ax)
+end
+
+local function SegmentsCross(x1, y1, x2, y2, x3, y3, x4, y4)
+    return (CCW(x1, y1, x3, y3, x4, y4) ~= CCW(x2, y2, x3, y3, x4, y4))
+        and (CCW(x1, y1, x2, y2, x3, y3) ~= CCW(x1, y1, x2, y2, x4, y4))
+end
+
+local function ChordsInterleave(a, b, c, d)
+    if a > b then a, b = b, a end
+    if c > d then c, d = d, c end
+    if a == c or a == d or b == c or b == d then
+        return false
+    end
+    local cIn = (c > a and c < b)
+    local dIn = (d > a and d < b)
+    return cIn ~= dIn
+end
+
+local function CountCrossings(edges, pos, n)
+    local crossMap = {}
+    local count = 0
+    for i = 1, #edges do
+        local e1 = edges[i]
+        local x1, y1 = SlotCoords(pos[e1[1]], n)
+        local x2, y2 = SlotCoords(pos[e1[2]], n)
+        for j = i + 1, #edges do
+            local e2 = edges[j]
+            if e1[1] ~= e2[1] and e1[1] ~= e2[2] and e1[2] ~= e2[1] and e1[2] ~= e2[2] then
+                local x3, y3 = SlotCoords(pos[e2[1]], n)
+                local x4, y4 = SlotCoords(pos[e2[2]], n)
+                if SegmentsCross(x1, y1, x2, y2, x3, y3, x4, y4) then
+                    count = count + 1
+                    crossMap[i] = true
+                    crossMap[j] = true
+                end
+            end
+        end
+    end
+    return count, crossMap
+end
+
+local function GeneratePuzzle()
+    local n = math.random(7, 8)
+    local edges = {}
+    -- Outer cycle
+    for i = 1, n do
+        local nextI = (i % n) + 1
+        table.insert(edges, { i, nextI })
+    end
+
+    -- Add non-crossing chords
+    local chords = {}
+    local targetChords = math.random(3, 4)
+    for _ = 1, 30 do
+        if #chords >= targetChords then break end
+        local a = math.random(1, n)
+        local b = math.random(1, n)
+        local diff = math.abs(a - b)
+        if diff > 1 and diff < n - 1 then
+            local ok = true
+            for _, ch in ipairs(chords) do
+                if (ch[1] == a and ch[2] == b) or (ch[1] == b and ch[2] == a) or ChordsInterleave(a, b, ch[1], ch[2]) then
+                    ok = false
+                    break
+                end
+            end
+            if ok then
+                table.insert(chords, { a, b })
+                table.insert(edges, { a, b })
+            end
+        end
+    end
+
+    -- Shuffle node positions until at least 3 crossings exist
+    local pos = {}
+    for i = 1, n do pos[i] = i end
+    for _ = 1, 20 do
+        for i = n, 2, -1 do
+            local j = math.random(1, i)
+            pos[i], pos[j] = pos[j], pos[i]
+        end
+        local c = CountCrossings(edges, pos, n)
+        if c >= 3 then
+            break
+        end
+    end
+
+    return n, edges, pos
+end
+
+local function Render()
+    if not game.frame then
+        return
+    end
+    local n = state.numNodes
+    local crossings, crossMap = CountCrossings(state.edges, state.pos, n)
+
+    for i = 1, MAX_EDGES do
+        local line = edgeLines[i]
+        local e = state.edges[i]
+        if e then
+            local x1, y1 = SlotCoords(state.pos[e[1]], n)
+            local x2, y2 = SlotCoords(state.pos[e[2]], n)
+            line:SetStartPoint("CENTER", ui.board, x1, y1)
+            line:SetEndPoint("CENTER", ui.board, x2, y2)
+            if crossMap[i] then
+                line:SetColorTexture(0.95, 0.28, 0.25, 0.90)
+            else
+                line:SetColorTexture(0.25, 0.85, 0.65, 0.90)
+            end
+            line:Show()
+        else
+            line:Hide()
+        end
+    end
+
+    for i = 1, MAX_NODES do
+        local btn = nodeBtns[i]
+        if i <= n then
+            local x, y = SlotCoords(state.pos[i], n)
+            btn:ClearAllPoints()
+            btn:SetPoint("CENTER", ui.board, "CENTER", x, y)
+            btn.label:SetText(tostring(i))
+            if selectedNode == i then
+                btn:SetBackdropColor(0.85, 0.65, 0.15, 1)
+                btn:SetBackdropBorderColor(1, 0.95, 0.5, 1)
+            elseif crossings == 0 then
+                btn:SetBackdropColor(0.18, 0.45, 0.30, 1)
+                btn:SetBackdropBorderColor(0.4, 0.95, 0.6, 1)
+            else
+                btn:SetBackdropColor(0.18, 0.24, 0.38, 1)
+                btn:SetBackdropBorderColor(0.45, 0.65, 0.95, 1)
+            end
+            btn:Show()
+        else
+            btn:Hide()
+        end
+    end
+
+    local wasWon = state.won
+    state.won = (crossings == 0)
+    if state.won and not wasWon then
+        local stats = TG:GetStatsTable(game.id)
+        stats.solved = (stats.solved or 0) + 1
+    end
+
+    ui.levelText:SetText("Level " .. state.level)
+    if state.won then
+        TG:SetStatusText("|cff55ee77Untangled in " .. state.moves .. " swaps!|r")
+        ui.nextBtn:Show()
+    else
+        TG:SetStatusText("Crossings: " .. crossings .. "  |  Swaps: " .. state.moves)
+        ui.nextBtn:Hide()
+    end
+end
+
+local function OnNodeClick(nodeIdx)
+    if state.won then
+        return
+    end
+    if not selectedNode then
+        selectedNode = nodeIdx
+        Render()
+        return
+    end
+    if selectedNode == nodeIdx then
+        selectedNode = nil
+        Render()
+        return
+    end
+    state.pos[selectedNode], state.pos[nodeIdx] = state.pos[nodeIdx], state.pos[selectedNode]
+    state.moves = state.moves + 1
+    selectedNode = nil
+    Render()
+end
+
+function game:Create(parent)
+    local f = CreateFrame("Frame", nil, parent)
+
+    local levelText = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    levelText:SetPoint("TOP", f, "TOP", 0, -12)
+    ui.levelText = levelText
+
+    local board = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    board:SetSize(BOARD_SIZE, BOARD_SIZE)
+    board:SetPoint("TOP", levelText, "BOTTOM", 0, -8)
+    board:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    board:SetBackdropColor(0.05, 0.06, 0.09, 1)
+    board:SetBackdropBorderColor(0.32, 0.35, 0.44, 1)
+    ui.board = board
+
+    for i = 1, MAX_EDGES do
+        local line = board:CreateLine(nil, "ARTWORK")
+        line:SetThickness(3)
+        line:Hide()
+        edgeLines[i] = line
+    end
+
+    for i = 1, MAX_NODES do
+        local btn = TG:CreateFlatButton(board, 32, 32, tostring(i))
+        btn:SetFrameLevel(board:GetFrameLevel() + 4)
+        btn:SetScript("OnClick", function()
+            OnNodeClick(i)
+        end)
+        nodeBtns[i] = btn
+    end
+
+    local newBtn = TG:CreateFlatButton(f, 96, 24, "New Puzzle")
+    newBtn:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -12)
+    newBtn:SetScript("OnClick", function()
+        selectedNode = nil
+        state.moves = 0
+        state.won = false
+        state.numNodes, state.edges, state.pos = GeneratePuzzle()
+        Render()
+    end)
+
+    local nextBtn = TG:CreateFlatButton(f, 96, 24, "Next Level >", { 0.18, 0.42, 0.24 })
+    nextBtn:SetPoint("TOPRIGHT", board, "BOTTOMRIGHT", 0, -12)
+    nextBtn:SetScript("OnClick", function()
+        selectedNode = nil
+        state.level = state.level + 1
+        state.moves = 0
+        state.won = false
+        state.numNodes, state.edges, state.pos = GeneratePuzzle()
+        Render()
+    end)
+    nextBtn:Hide()
+    ui.nextBtn = nextBtn
+
+    local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
+    tip:SetText("Click two nodes to swap them until no red lines cross.")
+
+    return f
+end
+
+function game:Reset()
+    selectedNode = nil
+    state.level = 1
+    state.moves = 0
+    state.won = false
+    state.numNodes, state.edges, state.pos = GeneratePuzzle()
+    Render()
+end
+
+function game:LoadState(saved)
+    selectedNode = nil
+    if saved and saved.edges and saved.pos then
+        state.level = saved.level or 1
+        state.numNodes = saved.numNodes or 7
+        state.edges = saved.edges
+        state.pos = saved.pos
+        state.moves = saved.moves or 0
+        state.won = saved.won or false
+        Render()
+    else
+        self:Reset()
+    end
+end
+
+function game:SaveState()
+    return {
+        inProgress = true,
+        level = state.level,
+        numNodes = state.numNodes,
+        edges = TG.DeepCopy(state.edges),
+        pos = TG.DeepCopy(state.pos),
+        moves = state.moves,
+        won = state.won,
+    }
+end
+
+function game:GetStats()
+    local stats = TG:GetStatsTable(self.id)
+    local crossings = CountCrossings(state.edges, state.pos, state.numNodes)
+    return {
+        { label = "Level", value = "#" .. state.level },
+        { label = "Crossings Left", value = crossings },
+        { label = "Swaps", value = state.moves },
+        { label = "Puzzles Solved", value = stats.solved or 0 },
+    }
+end
+
+TG:RegisterGame(game)
