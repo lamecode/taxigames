@@ -244,7 +244,8 @@ function TG:BuildMainFrame()
 
     -- Classic Close button
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    closeBtn:SetSize(26, 26)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
     closeBtn:SetScript("OnClick", function()
         TG.dismissedThisFlight = true
         TG:SaveCurrentGame()
@@ -253,17 +254,19 @@ function TG:BuildMainFrame()
 
     -- Title bar (active game name + action buttons)
     local titleBg = CreateFrame("Frame", nil, f)
-    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -24)
-    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -32, -24)
+    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -26)
+    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -26)
     titleBg:SetHeight(28)
 
     local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    titleText:SetPoint("LEFT", titleBg, "LEFT", 6, 0)
+    titleText:SetPoint("LEFT", titleBg, "LEFT", 4, 0)
+    titleText:SetShadowOffset(1, -1)
+    titleText:SetShadowColor(0, 0, 0, 1)
     titleText:SetText("TaxiGames")
     f.titleText = titleText
 
     -- Next Game button (with arrow)
-    local nextBtn = self:CreateClassicButton(f, 96, 22, "Next Game >")
+    local nextBtn = self:CreateClassicButton(f, 106, 24, "Next Game >")
     nextBtn:SetPoint("RIGHT", titleBg, "RIGHT", -2, 0)
     nextBtn:SetScript("OnClick", function()
         TG:SwitchToRandomGame(true)
@@ -271,7 +274,7 @@ function TG:BuildMainFrame()
     f.nextBtn = nextBtn
 
     -- Games Library button
-    local libBtn = self:CreateClassicButton(f, 102, 22, "Games Library")
+    local libBtn = self:CreateClassicButton(f, 116, 24, "Games Library")
     libBtn:SetPoint("RIGHT", nextBtn, "LEFT", -6, 0)
     libBtn:SetScript("OnClick", function()
         TG:ToggleLibrary()
@@ -281,19 +284,19 @@ function TG:BuildMainFrame()
     -- Sub-header bar (Status + Reset button)
     local subBar = CreateFrame("Frame", nil, f)
     subBar:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 0, -4)
-    subBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -56)
+    subBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -58)
     subBar:SetHeight(24)
 
     local statusText = subBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    statusText:SetPoint("LEFT", subBar, "LEFT", 6, 0)
+    statusText:SetPoint("LEFT", subBar, "LEFT", 4, 0)
     statusText:SetJustifyH("LEFT")
     statusText:SetShadowOffset(1, -1)
     statusText:SetShadowColor(0, 0, 0, 1)
     statusText:SetText("")
     f.statusText = statusText
 
-    local resetBtn = self:CreateClassicButton(subBar, 82, 22, "New Game")
-    resetBtn:SetPoint("RIGHT", subBar, "RIGHT", -4, 0)
+    local resetBtn = self:CreateClassicButton(subBar, 94, 24, "New Game")
+    resetBtn:SetPoint("RIGHT", subBar, "RIGHT", -2, 0)
     resetBtn:SetScript("OnClick", function()
         if TG.activeGame and TG.activeGame.Reset then
             TG.activeGame:Reset()
