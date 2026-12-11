@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: TaxiGames
 ## Notes: Playable minigames that automatically pop up during flight paths, with per-game saved progress.
-## Author: TaxiGames
-## Version: 1.0.0
+## Author: lamecode
+## Version: 1.0.2
 ## IconTexture: Interface\AddOns\TaxiGames\assets\icon.png
 ## AddonCompartmentFunc: TaxiGames_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: TaxiGames_OnAddonCompartmentEnter
