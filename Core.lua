@@ -64,11 +64,38 @@ function TG:CreateFlatButton(parent, width, height, text, bgColor)
     return btn
 end
 
--- WoW Classic red-and-gold UIPanelButton helper
+-- Custom button using assets/button.png
 function TG:CreateClassicButton(parent, width, height, text)
-    local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width, height)
-    btn:SetText(text or "")
+
+    local bg = btn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(btn)
+    bg:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\button.png")
+    btn.bg = bg
+
+    local label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    label:SetTextColor(0.08, 0.08, 0.10)
+    label:SetShadowOffset(0, 0)
+    label:SetText(text or "")
+    btn.label = label
+
+    btn:SetScript("OnEnter", function(self)
+        self.bg:SetVertexColor(1.0, 0.96, 0.86, 1)
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self.bg:SetVertexColor(1, 1, 1, 1)
+        self.label:SetPoint("CENTER", self, "CENTER", 0, 0)
+    end)
+    btn:SetScript("OnMouseDown", function(self)
+        self.bg:SetVertexColor(0.84, 0.84, 0.84, 1)
+        self.label:SetPoint("CENTER", self, "CENTER", 1, -1)
+    end)
+    btn:SetScript("OnMouseUp", function(self)
+        self.bg:SetVertexColor(self:IsMouseOver() and 1.0 or 1, self:IsMouseOver() and 0.96 or 1, self:IsMouseOver() and 0.86 or 1, 1)
+        self.label:SetPoint("CENTER", self, "CENTER", 0, 0)
+    end)
     return btn
 end
 
@@ -242,10 +269,9 @@ function TG:BuildMainFrame()
     headerTitle:SetPoint("TOP", headerTex, "TOP", 0, -14)
     headerTitle:SetText("TaxiGames")
 
-    -- Classic Close button
-    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    closeBtn:SetSize(26, 26)
-    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+    -- Custom Close button
+    local closeBtn = self:CreateClassicButton(f, 24, 24, "X")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
     closeBtn:SetScript("OnClick", function()
         TG.dismissedThisFlight = true
         TG:SaveCurrentGame()
