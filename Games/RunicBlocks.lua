@@ -484,10 +484,7 @@ function game:OnKeyDown(key)
         Move(1, 0)
         return true
     elseif key == "DOWN" or key == "S" then
-        if Move(0, 1) then
-            state.score = state.score + 1
-            Render()
-        end
+        Move(0, 1)
         return true
     elseif key == "UP" or key == "W" then
         Rotate()
