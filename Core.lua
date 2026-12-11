@@ -7,7 +7,7 @@ TG.activeGame = nil -- currently loaded game definition
 TG.activeFrame = nil
 
 local MAIN_WIDTH = 584
-local MAIN_HEIGHT = 562
+local MAIN_HEIGHT = 568
 local CONTENT_WIDTH = 396
 local CONTENT_HEIGHT = 436
 local STATS_WIDTH = 156
@@ -270,8 +270,8 @@ function TG:BuildMainFrame()
     headerTitle:SetText("TaxiGames")
 
     -- Custom Close button
-    local closeBtn = self:CreateClassicButton(f, 24, 24, "X")
-    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+    local closeBtn = self:CreateClassicButton(f, 22, 22, "X")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -12)
     closeBtn:SetScript("OnClick", function()
         TG.dismissedThisFlight = true
         TG:SaveCurrentGame()
@@ -280,9 +280,9 @@ function TG:BuildMainFrame()
 
     -- Title bar (active game name + action buttons)
     local titleBg = CreateFrame("Frame", nil, f)
-    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -26)
-    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -26)
-    titleBg:SetHeight(28)
+    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -36)
+    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -36)
+    titleBg:SetHeight(26)
 
     local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     titleText:SetPoint("LEFT", titleBg, "LEFT", 4, 0)
@@ -292,7 +292,7 @@ function TG:BuildMainFrame()
     f.titleText = titleText
 
     -- Next Game button (with arrow)
-    local nextBtn = self:CreateClassicButton(f, 106, 24, "Next Game >")
+    local nextBtn = self:CreateClassicButton(f, 104, 24, "Next Game >")
     nextBtn:SetPoint("RIGHT", titleBg, "RIGHT", -2, 0)
     nextBtn:SetScript("OnClick", function()
         TG:SwitchToRandomGame(true)
@@ -300,7 +300,7 @@ function TG:BuildMainFrame()
     f.nextBtn = nextBtn
 
     -- Games Library button
-    local libBtn = self:CreateClassicButton(f, 116, 24, "Games Library")
+    local libBtn = self:CreateClassicButton(f, 114, 24, "Games Library")
     libBtn:SetPoint("RIGHT", nextBtn, "LEFT", -6, 0)
     libBtn:SetScript("OnClick", function()
         TG:ToggleLibrary()
@@ -310,7 +310,7 @@ function TG:BuildMainFrame()
     -- Sub-header bar (Status + Reset button)
     local subBar = CreateFrame("Frame", nil, f)
     subBar:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 0, -4)
-    subBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -58)
+    subBar:SetPoint("TOPRIGHT", titleBg, "BOTTOMRIGHT", 0, -4)
     subBar:SetHeight(24)
 
     local statusText = subBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -321,7 +321,7 @@ function TG:BuildMainFrame()
     statusText:SetText("")
     f.statusText = statusText
 
-    local resetBtn = self:CreateClassicButton(subBar, 94, 24, "New Game")
+    local resetBtn = self:CreateClassicButton(subBar, 104, 24, "New Game")
     resetBtn:SetPoint("RIGHT", subBar, "RIGHT", -2, 0)
     resetBtn:SetScript("OnClick", function()
         if TG.activeGame and TG.activeGame.Reset then
