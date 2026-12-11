@@ -144,7 +144,9 @@ function TG:BuildMainFrame()
     local f = CreateFrame("Frame", "TaxiGamesMainFrame", UIParent, "BackdropTemplate")
     f:SetSize(MAIN_WIDTH, MAIN_HEIGHT)
     f:SetFrameStrata("DIALOG")
+    f:SetAlpha(0.90)
     f:SetClampedToScreen(true)
+    tinsert(UISpecialFrames, "TaxiGamesMainFrame")
     f:EnableMouse(true)
     f:SetMovable(true)
     f:RegisterForDrag("LeftButton")
@@ -346,14 +348,21 @@ function TG:BuildMainFrame()
         end
     end)
     f:SetScript("OnKeyDown", function(self, key)
-        if libPanel:IsShown() then
-            if key == "ESCAPE" then
+        if key == "ESCAPE" then
+            if libPanel:IsShown() then
                 libPanel:Hide()
-                if not InCombatLockdown() then
-                    self:SetPropagateKeyboardInput(false)
-                end
-                return
+            else
+                TG.dismissedThisFlight = true
+                TG:SaveCurrentGame()
+                f:Hide()
             end
+            if not InCombatLockdown() then
+                self:SetPropagateKeyboardInput(false)
+            end
+            return
+        end
+
+        if libPanel:IsShown() then
             if not InCombatLockdown() then
                 self:SetPropagateKeyboardInput(true)
             end
@@ -369,15 +378,48 @@ function TG:BuildMainFrame()
         end
     end)
 
+    f:SetScript("OnShow", function()
+        if TG.reopenButton then
+            TG.reopenButton:Hide()
+        end
+    end)
+
     f:SetScript("OnHide", function()
         if TG.activeGame and TG.activeGame.OnHide then
             TG.activeGame:OnHide()
         end
         TG:SaveCurrentGame()
+        if UnitOnTaxi("player") then
+            TG.dismissedThisFlight = true
+            TG:ShowReopenButton()
+        end
     end)
 
     self.mainFrame = f
     return f
+end
+
+function TG:ShowReopenButton()
+    if not self.reopenButton then
+        local btn = self:CreateFlatButton(UIParent, 136, 30, "Reopen Games", { 0.14, 0.22, 0.36 })
+        btn:SetFrameStrata("DIALOG")
+        btn:SetAlpha(0.90)
+        btn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        btn.label:SetFontObject("GameFontNormal")
+        btn:SetScript("OnClick", function(self)
+            self:Hide()
+            TG.dismissedThisFlight = false
+            TG:OpenPopup(TG.activeGame == nil)
+        end)
+        self.reopenButton = btn
+    end
+    self.reopenButton:Show()
+end
+
+function TG:HideReopenButton()
+    if self.reopenButton then
+        self.reopenButton:Hide()
+    end
 end
 
 function TG:RefreshLibraryUI()
@@ -676,10 +718,13 @@ local function CheckTaxiState()
     elseif not onTaxi and wasOnTaxi then
         wasOnTaxi = false
         TG.dismissedThisFlight = false
+        TG:HideReopenButton()
         if TG.mainFrame and TG.mainFrame:IsShown() then
             TG:SaveCurrentGame()
             TG.mainFrame:Hide()
         end
+    elseif not onTaxi then
+        TG:HideReopenButton()
     end
 end
 

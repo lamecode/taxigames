@@ -247,6 +247,8 @@ local function Render()
                 local pipeColor = owner and PIPE_COLORS[owner] or nil
 
                 -- Reset segments
+                -- Reset cell background and segments
+                cf:SetBackdropColor(0.09, 0.10, 0.14, 1)
                 cf.hub:Hide()
                 cf.segU:Hide()
                 cf.segD:Hide()
@@ -256,22 +258,23 @@ local function Render()
 
                 if owner then
                     local path = state.paths[owner]
-                    cf.hub:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.95)
+                    cf:SetBackdropColor(pipeColor[1] * 0.34, pipeColor[2] * 0.34, pipeColor[3] * 0.34, 1)
+                    cf.hub:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.85)
                     cf.hub:Show()
 
                     local function ConnectTo(other)
                         if not other then return end
                         if other[1] < r then
-                            cf.segU:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.95)
+                            cf.segU:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.85)
                             cf.segU:Show()
                         elseif other[1] > r then
-                            cf.segD:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.95)
+                            cf.segD:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.85)
                             cf.segD:Show()
                         elseif other[2] < c then
-                            cf.segL:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.95)
+                            cf.segL:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.85)
                             cf.segL:Show()
                         elseif other[2] > c then
-                            cf.segR:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.95)
+                            cf.segR:SetColorTexture(pipeColor[1], pipeColor[2], pipeColor[3], 0.85)
                             cf.segR:Show()
                         end
                     end
@@ -282,6 +285,9 @@ local function Render()
 
                 if ep then
                     local col = PIPE_COLORS[ep]
+                    if not owner then
+                        cf:SetBackdropColor(col[1] * 0.22, col[2] * 0.22, col[3] * 0.22, 1)
+                    end
                     cf.dot:SetBackdropColor(col[1], col[2], col[3], 1)
                     cf.dot:SetSize(cellPx * 0.56, cellPx * 0.56)
                     cf.dot:Show()
