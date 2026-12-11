@@ -890,7 +890,9 @@ watcher:RegisterEvent("PLAYER_LOGOUT")
 watcher:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         TG:InitDB()
-        math.randomseed(time() % 2147483647)
+        if math.randomseed then
+            math.randomseed(time() % 2147483647)
+        end
         TG:BuildMinimapButton()
         TG:BuildSettings()
     elseif event == "PLAYER_LOGOUT" then
