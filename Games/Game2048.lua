@@ -34,8 +34,28 @@ local state = {
 }
 
 local tiles = {}
+local animTiles = {}
+local activeAnims = {}
+local animating = false
+local animElapsed = 0
+local ANIM_DURATION = 0.12
 local ui = {}
 local dragStartX, dragStartY
+
+local function CellPos(r, c)
+    return GAP + (c - 1) * (TILE_SIZE + GAP), -GAP - (r - 1) * (TILE_SIZE + GAP)
+end
+
+local function ApplyTileStyle(t, v)
+    local col = TILE_COLORS[v] or TILE_COLORS[2048]
+    t:SetBackdropColor(col.bg[1], col.bg[2], col.bg[3], 1)
+    if v > 0 then
+        t.text:SetText(tostring(v))
+        t.text:SetTextColor(col.fg[1], col.fg[2], col.fg[3])
+    else
+        t.text:SetText("")
+    end
+end
 
 local function NewGrid()
     local g = {}
@@ -88,16 +108,7 @@ local function Render()
     end
     for r = 1, SIZE do
         for c = 1, SIZE do
-            local v = state.grid[r][c] or 0
-            local t = tiles[r][c]
-            local col = TILE_COLORS[v] or TILE_COLORS[2048]
-            t:SetBackdropColor(col.bg[1], col.bg[2], col.bg[3], 1)
-            if v > 0 then
-                t.text:SetText(tostring(v))
-                t.text:SetTextColor(col.fg[1], col.fg[2], col.fg[3])
-            else
-                t.text:SetText("")
-            end
+            ApplyTileStyle(tiles[r][c], state.grid[r][c] or 0)
         end
     end
 
@@ -133,30 +144,47 @@ local function Render()
     TG:SetStatusText(status)
 end
 
--- Compress & merge a 1D array of 4 numbers toward index 1
+local function FinishAnimation()
+    if not animating then
+        return
+    end
+    animating = false
+    for i = 1, #animTiles do
+        animTiles[i]:Hide()
+    end
+    wipe(activeAnims)
+    Render()
+end
+
+-- Compress & merge a 1D array of 4 numbers toward index 1, returning {result, gained, changed, steps}
+-- steps = { { fromIdx = 1..4, toIdx = 1..4, val = number }, ... }
 local function SlideLine(line)
     local compacted = {}
     for i = 1, SIZE do
         if line[i] ~= 0 then
-            table.insert(compacted, line[i])
+            table.insert(compacted, { idx = i, val = line[i] })
         end
     end
 
     local result = { 0, 0, 0, 0 }
+    local steps = {}
     local gained = 0
     local outIdx = 1
     local i = 1
     while i <= #compacted do
-        if i < #compacted and compacted[i] == compacted[i + 1] then
-            local merged = compacted[i] * 2
+        if i < #compacted and compacted[i].val == compacted[i + 1].val then
+            local merged = compacted[i].val * 2
             result[outIdx] = merged
+            table.insert(steps, { fromIdx = compacted[i].idx, toIdx = outIdx, val = compacted[i].val })
+            table.insert(steps, { fromIdx = compacted[i + 1].idx, toIdx = outIdx, val = compacted[i + 1].val })
             gained = gained + merged
             if merged >= 2048 then
                 state.won = true
             end
             i = i + 2
         else
-            result[outIdx] = compacted[i]
+            result[outIdx] = compacted[i].val
+            table.insert(steps, { fromIdx = compacted[i].idx, toIdx = outIdx, val = compacted[i].val })
             i = i + 1
         end
         outIdx = outIdx + 1
@@ -169,15 +197,20 @@ local function SlideLine(line)
             break
         end
     end
-    return result, gained, changed
+    return result, gained, changed, steps
 end
 
 local function Move(dir)
     if state.gameOver then
         return
     end
+    if animating then
+        FinishAnimation()
+    end
+
     local moved = false
     local totalGain = 0
+    local moveList = {}
 
     if dir == "LEFT" or dir == "RIGHT" then
         for r = 1, SIZE do
@@ -186,7 +219,7 @@ local function Move(dir)
                 local idx = (dir == "LEFT") and c or (SIZE - c + 1)
                 line[c] = state.grid[r][idx]
             end
-            local res, gain, ch = SlideLine(line)
+            local res, gain, ch, steps = SlideLine(line)
             if ch then
                 moved = true
             end
@@ -194,6 +227,11 @@ local function Move(dir)
             for c = 1, SIZE do
                 local idx = (dir == "LEFT") and c or (SIZE - c + 1)
                 state.grid[r][idx] = res[c]
+            end
+            for _, s in ipairs(steps) do
+                local fc = (dir == "LEFT") and s.fromIdx or (SIZE - s.fromIdx + 1)
+                local tc = (dir == "LEFT") and s.toIdx or (SIZE - s.toIdx + 1)
+                table.insert(moveList, { fromR = r, fromC = fc, toR = r, toC = tc, val = s.val })
             end
         end
     elseif dir == "UP" or dir == "DOWN" then
@@ -203,7 +241,7 @@ local function Move(dir)
                 local idx = (dir == "UP") and r or (SIZE - r + 1)
                 line[r] = state.grid[idx][c]
             end
-            local res, gain, ch = SlideLine(line)
+            local res, gain, ch, steps = SlideLine(line)
             if ch then
                 moved = true
             end
@@ -211,6 +249,11 @@ local function Move(dir)
             for r = 1, SIZE do
                 local idx = (dir == "UP") and r or (SIZE - r + 1)
                 state.grid[idx][c] = res[r]
+            end
+            for _, s in ipairs(steps) do
+                local fr = (dir == "UP") and s.fromIdx or (SIZE - s.fromIdx + 1)
+                local tr = (dir == "UP") and s.toIdx or (SIZE - s.toIdx + 1)
+                table.insert(moveList, { fromR = fr, fromC = c, toR = tr, toC = c, val = s.val })
             end
         end
     end
@@ -221,7 +264,31 @@ local function Move(dir)
         if not HasMoves() then
             state.gameOver = true
         end
-        Render()
+
+        if #moveList > 0 and game.frame and game.frame:IsShown() then
+            for r = 1, SIZE do
+                for c = 1, SIZE do
+                    ApplyTileStyle(tiles[r][c], 0)
+                end
+            end
+            wipe(activeAnims)
+            for i, m in ipairs(moveList) do
+                local at = animTiles[i]
+                if at then
+                    local sx, sy = CellPos(m.fromR, m.fromC)
+                    local ex, ey = CellPos(m.toR, m.toC)
+                    ApplyTileStyle(at, m.val)
+                    at:ClearAllPoints()
+                    at:SetPoint("TOPLEFT", ui.board, "TOPLEFT", sx, sy)
+                    at:Show()
+                    activeAnims[i] = { frame = at, sx = sx, sy = sy, ex = ex, ey = ey }
+                end
+            end
+            animElapsed = 0
+            animating = true
+        else
+            Render()
+        end
     end
 end
 
@@ -240,6 +307,7 @@ function game:Create(parent)
     board:SetBackdropColor(0.08, 0.09, 0.12, 1)
     board:SetBackdropBorderColor(0.32, 0.35, 0.44, 1)
     board:EnableMouse(true)
+    ui.board = board
 
     -- Mouse swipe support
     board:SetScript("OnMouseDown", function(_, button)
@@ -283,8 +351,46 @@ function game:Create(parent)
         end
     end
 
+    for i = 1, SIZE * SIZE do
+        local at = CreateFrame("Frame", nil, board, "BackdropTemplate")
+        at:SetSize(TILE_SIZE, TILE_SIZE)
+        at:SetFrameLevel(board:GetFrameLevel() + 2)
+        at:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        at:SetBackdropBorderColor(0.20, 0.22, 0.28, 0.8)
+        local txt = at:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        txt:SetPoint("CENTER")
+        at.text = txt
+        at:Hide()
+        animTiles[i] = at
+    end
+
+    f:SetScript("OnUpdate", function(_, elapsed)
+        if not animating then
+            return
+        end
+        animElapsed = animElapsed + elapsed
+        local t = animElapsed / ANIM_DURATION
+        if t >= 1 then
+            FinishAnimation()
+            return
+        end
+        local ease = 1 - (1 - t) * (1 - t)
+        for i = 1, #activeAnims do
+            local a = activeAnims[i]
+            local x = a.sx + (a.ex - a.sx) * ease
+            local y = a.sy + (a.ey - a.sy) * ease
+            a.frame:ClearAllPoints()
+            a.frame:SetPoint("TOPLEFT", board, "TOPLEFT", x, y)
+        end
+    end)
+
     local overlay = CreateFrame("Frame", nil, board, "BackdropTemplate")
     overlay:SetAllPoints(board)
+    overlay:SetFrameLevel(board:GetFrameLevel() + 5)
     overlay:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
     overlay:SetBackdropColor(0, 0, 0, 0.72)
     overlay:Hide()
@@ -319,6 +425,7 @@ function game:Create(parent)
 end
 
 function game:Reset()
+    FinishAnimation()
     state.grid = NewGrid()
     state.score = 0
     state.won = false
@@ -329,6 +436,7 @@ function game:Reset()
 end
 
 function game:LoadState(saved)
+    FinishAnimation()
     if saved and saved.grid then
         state.grid = saved.grid
         state.score = saved.score or 0
@@ -339,6 +447,10 @@ function game:LoadState(saved)
     else
         self:Reset()
     end
+end
+
+function game:OnHide()
+    FinishAnimation()
 end
 
 function game:SaveState()
