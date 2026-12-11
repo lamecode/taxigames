@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: TaxiGames
+## Notes: Playable minigames that automatically pop up during flight paths, with per-game saved progress.
+## Author: TaxiGames
+## Version: 1.0.0
+## IconTexture: Interface\AddOns\TaxiGames\assets\icon.png
+## AddonCompartmentFunc: TaxiGames_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: TaxiGames_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: TaxiGames_OnAddonCompartmentLeave
+## SavedVariables: TaxiGamesDB
+
+Core.lua
+Games\RunicBlocks.lua
+Games\Game2048.lua
+Games\LeylineConnect.lua
+Games\TicTacToe.lua
+Games\KoboldMines.lua
+Games\Serpent.lua
+Games\ArcaneLights.lua

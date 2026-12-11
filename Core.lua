@@ -1,0 +1,741 @@
+local ADDON_NAME, TG = ...
+_G.TaxiGames = TG
+
+TG.games = {}       -- ordered list of game definitions
+TG.gamesById = {}   -- lookup by id
+TG.activeGame = nil -- currently loaded game definition
+TG.activeFrame = nil
+
+local MAIN_WIDTH = 584
+local MAIN_HEIGHT = 540
+local CONTENT_WIDTH = 396
+local CONTENT_HEIGHT = 436
+local STATS_WIDTH = 156
+
+-- Deep copy utility for SavedVariables
+function TG.DeepCopy(orig)
+    if type(orig) ~= "table" then
+        return orig
+    end
+    local copy = {}
+    for k, v in pairs(orig) do
+        copy[k] = TG.DeepCopy(v)
+    end
+    return copy
+end
+
+-- Register a minigame
+-- def = { id, name, description, Create(parent, width, height), LoadState(state), SaveState(), Reset(), OnShow(), OnHide(), OnKeyDown(key) }
+function TG:RegisterGame(def)
+    if not def or not def.id or self.gamesById[def.id] then
+        return
+    end
+    table.insert(self.games, def)
+    self.gamesById[def.id] = def
+end
+
+-- Flat styled button helper
+function TG:CreateFlatButton(parent, width, height, text, bgColor)
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(width, height)
+    btn:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    local r, g, b = 0.18, 0.20, 0.26
+    if bgColor then
+        r, g, b = bgColor[1], bgColor[2], bgColor[3]
+    end
+    btn:SetBackdropColor(r, g, b, 0.95)
+    btn:SetBackdropBorderColor(0.45, 0.48, 0.58, 0.9)
+
+    local label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("CENTER")
+    label:SetText(text or "")
+    btn.label = label
+
+    btn:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.45, 0.48, 0.58, 0.9)
+    end)
+    return btn
+end
+
+function TG:InitDB()
+    TaxiGamesDB = TaxiGamesDB or {}
+    TaxiGamesDB.games = TaxiGamesDB.games or {}
+    TaxiGamesDB.stats = TaxiGamesDB.stats or {}
+    TaxiGamesDB.minimap = TaxiGamesDB.minimap or { angle = 220, hide = false }
+end
+
+function TG:GetStatsTable(gameId)
+    self:InitDB()
+    TaxiGamesDB.stats[gameId] = TaxiGamesDB.stats[gameId] or {}
+    return TaxiGamesDB.stats[gameId]
+end
+
+function TG:GetSavedState(gameId)
+    self:InitDB()
+    return TaxiGamesDB.games[gameId]
+end
+
+function TG:SetSavedState(gameId, state)
+    self:InitDB()
+    TaxiGamesDB.games[gameId] = state
+end
+
+function TG:HasSavedProgress(gameId)
+    local s = self:GetSavedState(gameId)
+    return type(s) == "table" and s.inProgress == true
+end
+
+function TG:SaveCurrentGame()
+    if not self.activeGame then
+        return
+    end
+    if self.activeGame.SaveState then
+        local state = self.activeGame:SaveState()
+        if state then
+            self:SetSavedState(self.activeGame.id, state)
+        end
+    end
+    TaxiGamesDB.lastGame = self.activeGame.id
+end
+
+function TG:RefreshStats()
+    if not self.mainFrame or not self.mainFrame.statsRows then
+        return
+    end
+    local rows = self.mainFrame.statsRows
+    local list = {}
+    if self.activeGame and self.activeGame.GetStats then
+        list = self.activeGame:GetStats() or {}
+    end
+    if self.mainFrame.statsGameTitle then
+        self.mainFrame.statsGameTitle:SetText(self.activeGame and self.activeGame.name or "")
+    end
+    for i = 1, #rows do
+        local item = list[i]
+        if item then
+            rows[i].label:SetText(item.label or "")
+            rows[i].value:SetText(tostring(item.value or ""))
+            rows[i]:Show()
+        else
+            rows[i]:Hide()
+        end
+    end
+end
+
+function TG:SetStatusText(text)
+    if self.mainFrame and self.mainFrame.statusText then
+        self.mainFrame.statusText:SetText(text or "")
+    end
+    self:RefreshStats()
+end
+
+function TG:BuildMainFrame()
+    if self.mainFrame then
+        return self.mainFrame
+    end
+
+    local f = CreateFrame("Frame", "TaxiGamesMainFrame", UIParent, "BackdropTemplate")
+    f:SetSize(MAIN_WIDTH, MAIN_HEIGHT)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(self)
+        self:StartMoving()
+    end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relPoint, x, y = self:GetPoint()
+        TG:InitDB()
+        TaxiGamesDB.point = { point = point, relPoint = relPoint, x = x, y = y }
+    end)
+
+    f:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.07, 0.08, 0.11, 0.96)
+
+    if TaxiGamesDB and TaxiGamesDB.point then
+        local p = TaxiGamesDB.point
+        f:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
+    else
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    end
+
+    -- Title bar
+    local titleBg = f:CreateTexture(nil, "ARTWORK")
+    titleBg:SetColorTexture(0.12, 0.14, 0.20, 0.95)
+    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
+    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+    titleBg:SetHeight(34)
+
+    local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    titleText:SetPoint("LEFT", titleBg, "LEFT", 10, 0)
+    titleText:SetText("TaxiGames")
+    f.titleText = titleText
+
+    -- Close button
+    local closeBtn = self:CreateFlatButton(f, 24, 24, "X", { 0.45, 0.14, 0.14 })
+    closeBtn:SetPoint("RIGHT", titleBg, "RIGHT", -6, 0)
+    closeBtn:SetScript("OnClick", function()
+        TG.dismissedThisFlight = true
+        TG:SaveCurrentGame()
+        f:Hide()
+    end)
+
+    -- Next Game button (with arrow)
+    local nextBtn = self:CreateFlatButton(f, 88, 24, "Next Game >", { 0.18, 0.28, 0.42 })
+    nextBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+    nextBtn:SetScript("OnClick", function()
+        TG:SwitchToRandomGame(true)
+    end)
+    f.nextBtn = nextBtn
+
+    -- Games Library button
+    local libBtn = self:CreateFlatButton(f, 92, 24, "Games Library", { 0.22, 0.24, 0.32 })
+    libBtn:SetPoint("RIGHT", nextBtn, "LEFT", -6, 0)
+    libBtn:SetScript("OnClick", function()
+        TG:ToggleLibrary()
+    end)
+    f.libBtn = libBtn
+
+    -- Sub-header bar (Status + Reset button)
+    local subBar = CreateFrame("Frame", nil, f)
+    subBar:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 0, -4)
+    subBar:SetPoint("TOPRIGHT", titleBg, "BOTTOMRIGHT", 0, -4)
+    subBar:SetHeight(24)
+
+    local statusText = subBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statusText:SetPoint("LEFT", subBar, "LEFT", 8, 0)
+    statusText:SetJustifyH("LEFT")
+    statusText:SetText("")
+    f.statusText = statusText
+
+    local resetBtn = self:CreateFlatButton(subBar, 74, 20, "New Game", { 0.24, 0.22, 0.16 })
+    resetBtn:SetPoint("RIGHT", subBar, "RIGHT", -4, 0)
+    resetBtn:SetScript("OnClick", function()
+        if TG.activeGame and TG.activeGame.Reset then
+            TG.activeGame:Reset()
+            TG:SaveCurrentGame()
+        end
+    end)
+    f.resetBtn = resetBtn
+
+    -- Content container for games (left)
+    local content = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    content:SetSize(CONTENT_WIDTH, CONTENT_HEIGHT)
+    content:SetPoint("TOPLEFT", subBar, "BOTTOMLEFT", 6, -6)
+    content:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    content:SetBackdropColor(0.04, 0.05, 0.07, 0.95)
+    content:SetBackdropBorderColor(0.25, 0.28, 0.36, 0.9)
+    f.content = content
+
+    -- Stats panel (right of game area)
+    local statsPanel = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    statsPanel:SetSize(STATS_WIDTH, CONTENT_HEIGHT)
+    statsPanel:SetPoint("TOPLEFT", content, "TOPRIGHT", 8, 0)
+    statsPanel:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    statsPanel:SetBackdropColor(0.06, 0.07, 0.10, 0.95)
+    statsPanel:SetBackdropBorderColor(0.25, 0.28, 0.36, 0.9)
+    f.statsPanel = statsPanel
+
+    local statsHeader = statsPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    statsHeader:SetPoint("TOP", statsPanel, "TOP", 0, -12)
+    statsHeader:SetText("Game Stats")
+
+    local statsGameTitle = statsPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statsGameTitle:SetPoint("TOP", statsHeader, "BOTTOM", 0, -4)
+    statsGameTitle:SetTextColor(0.65, 0.78, 0.95)
+    f.statsGameTitle = statsGameTitle
+
+    local divider = statsPanel:CreateTexture(nil, "ARTWORK")
+    divider:SetColorTexture(0.28, 0.32, 0.42, 0.8)
+    divider:SetHeight(1)
+    divider:SetPoint("TOPLEFT", statsPanel, "TOPLEFT", 10, -48)
+    divider:SetPoint("TOPRIGHT", statsPanel, "TOPRIGHT", -10, -48)
+
+    local statsRows = {}
+    for i = 1, 7 do
+        local row = CreateFrame("Frame", nil, statsPanel)
+        row:SetSize(STATS_WIDTH - 20, 42)
+        row:SetPoint("TOPLEFT", statsPanel, "TOPLEFT", 10, -56 - (i - 1) * 48)
+
+        local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+        lbl:SetTextColor(0.68, 0.72, 0.80)
+
+        local val = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        val:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
+
+        row.label = lbl
+        row.value = val
+        row:Hide()
+        statsRows[i] = row
+    end
+    f.statsRows = statsRows
+
+    -- Bottom hint bar
+    local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
+    hintText:SetText("Progress saves automatically. Hover window for keyboard controls.")
+    f.hintText = hintText
+
+    -- Games Library overlay
+    local libPanel = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    libPanel:SetAllPoints(content)
+    libPanel:SetFrameLevel(content:GetFrameLevel() + 20)
+    libPanel:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    libPanel:SetBackdropColor(0.06, 0.07, 0.10, 0.98)
+    libPanel:SetBackdropBorderColor(0.45, 0.50, 0.65, 1)
+    libPanel:Hide()
+
+    local libTitle = libPanel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    libTitle:SetPoint("TOP", libPanel, "TOP", 0, -14)
+    libTitle:SetText("Games Library")
+
+    local libSub = libPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    libSub:SetPoint("TOP", libTitle, "BOTTOM", 0, -4)
+    libSub:SetText("Choose a minigame to play (saved progress is kept per game)")
+
+    local libClose = self:CreateFlatButton(libPanel, 76, 22, "Back", { 0.25, 0.25, 0.32 })
+    libClose:SetPoint("BOTTOM", libPanel, "BOTTOM", 0, 12)
+    libClose:SetScript("OnClick", function()
+        libPanel:Hide()
+    end)
+
+    libPanel.buttons = {}
+    f.libPanel = libPanel
+
+    -- Keyboard handling when hovered
+    f:EnableKeyboard(false)
+    f:SetScript("OnEnter", function(self)
+        self:EnableKeyboard(true)
+    end)
+    f:SetScript("OnUpdate", function(self)
+        local over = self:IsMouseOver()
+        if over and not self:IsKeyboardEnabled() then
+            self:EnableKeyboard(true)
+        elseif not over and self:IsKeyboardEnabled() then
+            self:EnableKeyboard(false)
+            if not InCombatLockdown() then
+                self:SetPropagateKeyboardInput(true)
+            end
+        end
+    end)
+    f:SetScript("OnKeyDown", function(self, key)
+        if libPanel:IsShown() then
+            if key == "ESCAPE" then
+                libPanel:Hide()
+                if not InCombatLockdown() then
+                    self:SetPropagateKeyboardInput(false)
+                end
+                return
+            end
+            if not InCombatLockdown() then
+                self:SetPropagateKeyboardInput(true)
+            end
+            return
+        end
+
+        local handled = false
+        if TG.activeGame and TG.activeGame.OnKeyDown then
+            handled = TG.activeGame:OnKeyDown(key) == true
+        end
+        if not InCombatLockdown() then
+            self:SetPropagateKeyboardInput(not handled)
+        end
+    end)
+
+    f:SetScript("OnHide", function()
+        if TG.activeGame and TG.activeGame.OnHide then
+            TG.activeGame:OnHide()
+        end
+        TG:SaveCurrentGame()
+    end)
+
+    self.mainFrame = f
+    return f
+end
+
+function TG:RefreshLibraryUI()
+    local f = self:BuildMainFrame()
+    local libPanel = f.libPanel
+
+    for _, btn in ipairs(libPanel.buttons) do
+        btn:Hide()
+    end
+
+    local yOffset = -56
+    for i, game in ipairs(self.games) do
+        local btn = libPanel.buttons[i]
+        if not btn then
+            btn = CreateFrame("Button", nil, libPanel, "BackdropTemplate")
+            btn:SetSize(CONTENT_WIDTH - 36, 44)
+            btn:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Buttons\\WHITE8X8",
+                edgeSize = 1,
+            })
+            btn.title = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            btn.title:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -7)
+
+            btn.desc = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            btn.desc:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 10, 7)
+            btn.desc:SetTextColor(0.75, 0.78, 0.85)
+
+            btn.badge = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            btn.badge:SetPoint("RIGHT", btn, "RIGHT", -10, 0)
+
+            btn:SetScript("OnEnter", function(self)
+                self:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
+            end)
+            btn:SetScript("OnLeave", function(self)
+                if TG.activeGame and TG.activeGame.id == self.gameId then
+                    self:SetBackdropBorderColor(0.35, 0.75, 0.95, 1)
+                else
+                    self:SetBackdropBorderColor(0.35, 0.38, 0.48, 0.9)
+                end
+            end)
+            libPanel.buttons[i] = btn
+        end
+
+        btn.gameId = game.id
+        btn:ClearAllPoints()
+        btn:SetPoint("TOP", libPanel, "TOP", 0, yOffset)
+        btn.title:SetText(game.name)
+        btn.desc:SetText(game.description or "")
+
+        local isCurrent = (self.activeGame and self.activeGame.id == game.id)
+        local hasSave = self:HasSavedProgress(game.id)
+
+        if isCurrent then
+            btn:SetBackdropColor(0.14, 0.22, 0.34, 0.95)
+            btn:SetBackdropBorderColor(0.35, 0.75, 0.95, 1)
+            btn.badge:SetText("|cff55ccffPlaying|r")
+        elseif hasSave then
+            btn:SetBackdropColor(0.14, 0.16, 0.22, 0.95)
+            btn:SetBackdropBorderColor(0.35, 0.38, 0.48, 0.9)
+            btn.badge:SetText("|cff66ee77Saved|r")
+        else
+            btn:SetBackdropColor(0.12, 0.13, 0.18, 0.95)
+            btn:SetBackdropBorderColor(0.35, 0.38, 0.48, 0.9)
+            btn.badge:SetText("")
+        end
+
+        btn:SetScript("OnClick", function()
+            libPanel:Hide()
+            TG:LoadGame(game.id)
+        end)
+
+        btn:Show()
+        yOffset = yOffset - 49
+    end
+end
+
+function TG:ToggleLibrary()
+    local f = self:BuildMainFrame()
+    if f.libPanel:IsShown() then
+        f.libPanel:Hide()
+    else
+        self:SaveCurrentGame()
+        self:RefreshLibraryUI()
+        f.libPanel:Show()
+    end
+end
+
+function TG:LoadGame(gameId)
+    local game = self.gamesById[gameId]
+    if not game then
+        return
+    end
+
+    local f = self:BuildMainFrame()
+    f.libPanel:Hide()
+
+    if self.activeGame and self.activeGame ~= game then
+        if self.activeGame.OnHide then
+            self.activeGame:OnHide()
+        end
+        self:SaveCurrentGame()
+        if self.activeGame.frame then
+            self.activeGame.frame:Hide()
+        end
+    end
+
+    self.activeGame = game
+    f.titleText:SetText(game.name)
+    self:SetStatusText("")
+
+    if not game.frame then
+        game.frame = game:Create(f.content, CONTENT_WIDTH, CONTENT_HEIGHT)
+        game.frame:SetAllPoints(f.content)
+    end
+
+    game.frame:Show()
+
+    local saved = self:GetSavedState(game.id)
+    if saved and game.LoadState then
+        game:LoadState(self.DeepCopy(saved))
+    elseif game.Reset then
+        game:Reset()
+    end
+
+    if game.OnShow then
+        game:OnShow()
+    end
+    self:RefreshStats()
+end
+
+function TG:SwitchToRandomGame(excludeCurrent)
+    if #self.games == 0 then
+        return
+    end
+    if #self.games == 1 then
+        self:LoadGame(self.games[1].id)
+        return
+    end
+
+    local candidates = {}
+    for _, g in ipairs(self.games) do
+        if not excludeCurrent or not self.activeGame or g.id ~= self.activeGame.id then
+            table.insert(candidates, g)
+        end
+    end
+    local pick = candidates[math.random(1, #candidates)]
+    self:LoadGame(pick.id)
+end
+
+function TG:OpenPopup(randomGame)
+    local f = self:BuildMainFrame()
+    f:Show()
+    if randomGame or not self.activeGame then
+        self:SwitchToRandomGame(false)
+    else
+        self:LoadGame(self.activeGame.id)
+    end
+end
+
+-- Minimap Icon
+local function UpdateMinimapButtonPos(btn)
+    TG:InitDB()
+    local angle = TaxiGamesDB.minimap.angle or 220
+    local rad = math.rad(angle)
+    local radius = 80
+    btn:ClearAllPoints()
+    btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
+end
+
+function TG:BuildMinimapButton()
+    if self.minimapButton then
+        return self.minimapButton
+    end
+    self:InitDB()
+
+    local btn = CreateFrame("Button", "TaxiGamesMinimapButton", Minimap)
+    btn:SetSize(31, 31)
+    btn:SetFrameStrata("MEDIUM")
+    btn:SetFrameLevel(8)
+    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    btn:RegisterForDrag("LeftButton")
+    btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    local icon = btn:CreateTexture(nil, "BACKGROUND")
+    icon:SetSize(20, 20)
+    icon:SetPoint("CENTER", btn, "CENTER", 0, 1)
+    icon:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\icon.png")
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local border = btn:CreateTexture(nil, "OVERLAY")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+    UpdateMinimapButtonPos(btn)
+
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("TaxiGames", 1, 0.82, 0)
+        GameTooltip:AddLine("Left-click: Open / Close games", 1, 1, 1)
+        GameTooltip:AddLine("Shift + Right-click: Hide icon", 0.8, 0.8, 0.8)
+        GameTooltip:AddLine("Drag: Move icon", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
+    btn:SetScript("OnClick", function(_, button)
+        if button == "LeftButton" then
+            local f = TG:BuildMainFrame()
+            if f:IsShown() then
+                TG:SaveCurrentGame()
+                f:Hide()
+            else
+                TG:OpenPopup(TG.activeGame == nil)
+            end
+        elseif button == "RightButton" and IsShiftKeyDown() then
+            TaxiGamesDB.minimap.hide = true
+            btn:Hide()
+            print("|cff55ccffTaxiGames:|r Minimap icon hidden. Type |cffffff00/tg minimap|r to show it again.")
+        end
+    end)
+
+    btn:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local scale = Minimap:GetEffectiveScale()
+            cx, cy = cx / scale, cy / scale
+            local angle = math.deg(math.atan2(cy - my, cx - mx))
+            TaxiGamesDB.minimap.angle = angle
+            UpdateMinimapButtonPos(self)
+        end)
+    end)
+    btn:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
+    end)
+
+    if TaxiGamesDB.minimap.hide then
+        btn:Hide()
+    else
+        btn:Show()
+    end
+
+    self.minimapButton = btn
+    return btn
+end
+
+-- Addon Compartment callbacks (the numbered minimap addon list)
+function TaxiGames_OnAddonCompartmentClick(_, buttonName)
+    if buttonName == "RightButton" and IsShiftKeyDown() then
+        local btn = TG:BuildMinimapButton()
+        TaxiGamesDB.minimap.hide = not TaxiGamesDB.minimap.hide
+        if TaxiGamesDB.minimap.hide then
+            btn:Hide()
+        else
+            btn:Show()
+        end
+        return
+    end
+    local f = TG:BuildMainFrame()
+    if f:IsShown() then
+        TG:SaveCurrentGame()
+        f:Hide()
+    else
+        TG:OpenPopup(TG.activeGame == nil)
+    end
+end
+
+function TaxiGames_OnAddonCompartmentEnter(_, menuButtonFrame)
+    GameTooltip:SetOwner(menuButtonFrame, "ANCHOR_LEFT")
+    GameTooltip:AddLine("TaxiGames", 1, 0.82, 0)
+    GameTooltip:AddLine("Left-click: Open / Close games", 1, 1, 1)
+    GameTooltip:AddLine("Shift + Right-click: Toggle minimap icon", 0.8, 0.8, 0.8)
+    GameTooltip:Show()
+end
+
+function TaxiGames_OnAddonCompartmentLeave()
+    GameTooltip:Hide()
+end
+
+-- Flight path watcher
+local watcher = CreateFrame("Frame")
+local wasOnTaxi = false
+local checkAccum = 0
+TG.dismissedThisFlight = false
+
+local function CheckTaxiState()
+    local onTaxi = UnitOnTaxi("player") and true or false
+    if onTaxi and not wasOnTaxi then
+        wasOnTaxi = true
+        TG.dismissedThisFlight = false
+        TG:OpenPopup(true)
+    elseif not onTaxi and wasOnTaxi then
+        wasOnTaxi = false
+        TG.dismissedThisFlight = false
+        if TG.mainFrame and TG.mainFrame:IsShown() then
+            TG:SaveCurrentGame()
+            TG.mainFrame:Hide()
+        end
+    end
+end
+
+watcher:RegisterEvent("ADDON_LOADED")
+watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+watcher:RegisterEvent("PLAYER_CONTROL_LOST")
+watcher:RegisterEvent("PLAYER_CONTROL_GAINED")
+watcher:RegisterEvent("TAXIMAP_CLOSED")
+watcher:RegisterEvent("PLAYER_LOGOUT")
+
+watcher:SetScript("OnEvent", function(self, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
+        TG:InitDB()
+        math.randomseed(time() % 2147483647)
+        TG:BuildMinimapButton()
+    elseif event == "PLAYER_LOGOUT" then
+        TG:SaveCurrentGame()
+    elseif event == "TAXIMAP_CLOSED" or event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED" or event == "PLAYER_ENTERING_WORLD" then
+        CheckTaxiState()
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0.25, CheckTaxiState)
+        end
+    end
+end)
+
+watcher:SetScript("OnUpdate", function(self, elapsed)
+    checkAccum = checkAccum + elapsed
+    if checkAccum >= 0.4 then
+        checkAccum = 0
+        CheckTaxiState()
+    end
+end)
+
+-- Slash command to toggle/test outside flight paths
+SLASH_TAXIGAMES1 = "/taxigames"
+SLASH_TAXIGAMES2 = "/tg"
+SlashCmdList["TAXIGAMES"] = function(msg)
+    local cmd = (msg or ""):lower():match("^%s*(.-)%s*$")
+    if cmd == "minimap" then
+        local btn = TG:BuildMinimapButton()
+        TaxiGamesDB.minimap.hide = not TaxiGamesDB.minimap.hide
+        if TaxiGamesDB.minimap.hide then
+            btn:Hide()
+            print("|cff55ccffTaxiGames:|r Minimap icon hidden. Type |cffffff00/tg minimap|r to show it again.")
+        else
+            btn:Show()
+            print("|cff55ccffTaxiGames:|r Minimap icon shown.")
+        end
+        return
+    end
+
+    local f = TG:BuildMainFrame()
+    if f:IsShown() then
+        TG:SaveCurrentGame()
+        f:Hide()
+    else
+        TG:OpenPopup(TG.activeGame == nil)
+    end
+end
