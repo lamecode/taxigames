@@ -21,6 +21,8 @@ local state = {
 }
 
 local tickTimer = 0
+local pulseTime = 0
+local eatFlashTimer = 0
 local cells = {}
 local ui = {}
 
@@ -62,7 +64,8 @@ local function Render()
     if state.food then
         local fr, fc = state.food[1], state.food[2]
         if cells[fr] and cells[fr][fc] then
-            cells[fr][fc]:SetColorTexture(0.95, 0.35, 0.30, 1)
+            local p = 0.78 + 0.22 * math.sin(pulseTime * 5)
+            cells[fr][fc]:SetColorTexture(0.95 * p, 0.32 * p, 0.28 * p, 1)
         end
     end
 
@@ -70,7 +73,11 @@ local function Render()
         local r, c = seg[1], seg[2]
         if cells[r] and cells[r][c] then
             if i == 1 then
-                cells[r][c]:SetColorTexture(0.35, 0.95, 0.55, 1)
+                if eatFlashTimer > 0 then
+                    cells[r][c]:SetColorTexture(0.75, 1.0, 0.80, 1)
+                else
+                    cells[r][c]:SetColorTexture(0.35, 0.95, 0.55, 1)
+                end
             else
                 cells[r][c]:SetColorTexture(0.20, 0.70, 0.38, 1)
             end
@@ -138,6 +145,7 @@ local function Step()
     table.insert(state.snake, 1, { nr, nc })
     if ate then
         state.score = state.score + 10
+        eatFlashTimer = 0.16
         SpawnFood()
     else
         table.remove(state.snake)
@@ -224,6 +232,14 @@ function game:Create(parent)
     f:SetScript("OnUpdate", function(_, elapsed)
         if not f:IsShown() or state.gameOver or state.paused then
             return
+        end
+        pulseTime = pulseTime + elapsed
+        if eatFlashTimer > 0 then
+            eatFlashTimer = math.max(0, eatFlashTimer - elapsed)
+        end
+        if state.food and cells[state.food[1]] and cells[state.food[1]][state.food[2]] then
+            local p = 0.78 + 0.22 * math.sin(pulseTime * 5)
+            cells[state.food[1]][state.food[2]]:SetColorTexture(0.95 * p, 0.32 * p, 0.28 * p, 1)
         end
         local speed = math.max(0.08, 0.18 - math.floor(state.score / 50) * 0.01)
         tickTimer = tickTimer + elapsed

@@ -24,6 +24,9 @@ local state = {
 
 local cells = {}
 local ui = {}
+local popAnims = {} -- popAnims[idx] = elapsed
+local winPulseCells = nil
+local winPulseTime = 0
 
 local function Idx(r, c)
     return (r - 1) * SIZE + c
@@ -184,10 +187,15 @@ local function Render(winLine)
         end
     end
 
+    winPulseCells = winLine
+    winPulseTime = 0
     for i = 1, SIZE * SIZE do
         local btn = cells[i]
         local v = state.board[i] or ""
         btn.label:SetText(v)
+        if not popAnims[i] then
+            btn.label:SetAlpha(1)
+        end
         if v == "X" then
             btn.label:SetTextColor(0.35, 0.80, 1.0)
         elseif v == "O" then
@@ -219,6 +227,7 @@ local function OnCellClick(idx)
         return
     end
     state.board[idx] = "X"
+    popAnims[idx] = 0
     local w, line = CheckWinner(state.board)
     if w then
         state.roundOver = true
@@ -242,6 +251,11 @@ local function OnCellClick(idx)
     end
 
     AIMove()
+    for i = 1, SIZE * SIZE do
+        if state.board[i] == "O" and not popAnims[i] and cells[i] and cells[i].label:GetText() == "" then
+            popAnims[i] = 0
+        end
+    end
     w, line = CheckWinner(state.board)
     if w then
         state.roundOver = true
@@ -301,6 +315,27 @@ function game:Create(parent)
     local nextRoundBtn = TG:CreateFlatButton(f, 120, 26, "Next Round", { 0.18, 0.30, 0.44 })
     nextRoundBtn:SetPoint("TOP", board, "BOTTOM", 0, -14)
     nextRoundBtn:SetScript("OnClick", NewRound)
+
+    f:SetScript("OnUpdate", function(_, elapsed)
+        for idx, t in pairs(popAnims) do
+            t = t + elapsed
+            local p = t / 0.14
+            if p >= 1 then
+                popAnims[idx] = nil
+                cells[idx].label:SetAlpha(1)
+            else
+                popAnims[idx] = t
+                cells[idx].label:SetAlpha(p)
+            end
+        end
+        if winPulseCells and state.roundOver then
+            winPulseTime = winPulseTime + elapsed
+            local pulse = 0.5 + 0.5 * math.sin(winPulseTime * 6)
+            for _, idx in ipairs(winPulseCells) do
+                cells[idx]:SetBackdropColor(0.14 + 0.12 * pulse, 0.32 + 0.24 * pulse, 0.20 + 0.10 * pulse, 1)
+            end
+        end
+    end)
 
     return f
 end

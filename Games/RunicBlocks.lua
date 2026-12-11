@@ -88,6 +88,9 @@ local state = {
 }
 
 local dropTimer = 0
+local flashRows = nil
+local flashTimer = 0
+local FLASH_DURATION = 0.14
 local cells = {}
 local previewCells = {}
 local ui = {}
@@ -129,10 +132,9 @@ local function SpawnPiece()
     end
 end
 
-local function ClearFullLines()
-    local cleared = 0
-    local r = ROWS
-    while r >= 1 do
+local function FindFullRows()
+    local fullList = {}
+    for r = 1, ROWS do
         local full = true
         for c = 1, COLS do
             if state.board[r][c] == 0 then
@@ -141,20 +143,30 @@ local function ClearFullLines()
             end
         end
         if full then
-            cleared = cleared + 1
-            for rr = r, 2, -1 do
-                for c = 1, COLS do
-                    state.board[rr][c] = state.board[rr - 1][c]
-                end
-            end
-            for c = 1, COLS do
-                state.board[1][c] = 0
-            end
-        else
-            r = r - 1
+            table.insert(fullList, r)
         end
     end
+    return fullList
+end
 
+local function CollapseRows(rowsToClear)
+    local clearSet = {}
+    for _, r in ipairs(rowsToClear) do
+        clearSet[r] = true
+    end
+    local newBoard = EmptyBoard()
+    local dst = ROWS
+    for src = ROWS, 1, -1 do
+        if not clearSet[src] then
+            for c = 1, COLS do
+                newBoard[dst][c] = state.board[src][c]
+            end
+            dst = dst - 1
+        end
+    end
+    state.board = newBoard
+
+    local cleared = #rowsToClear
     if cleared > 0 then
         local pts = { 100, 300, 500, 800 }
         state.score = state.score + (pts[cleared] or 800) * state.level
@@ -172,8 +184,16 @@ local function LockPiece()
             state.board[y][x] = state.curType
         end
     end
-    ClearFullLines()
-    SpawnPiece()
+    local fullList = FindFullRows()
+    if #fullList > 0 and game.frame and game.frame:IsShown() then
+        flashRows = fullList
+        flashTimer = FLASH_DURATION
+    else
+        if #fullList > 0 then
+            CollapseRows(fullList)
+        end
+        SpawnPiece()
+    end
 end
 
 local function Render()
@@ -182,11 +202,20 @@ local function Render()
     end
 
     -- Clear grid
+    local flashSet = {}
+    if flashRows then
+        for _, r in ipairs(flashRows) do
+            flashSet[r] = true
+        end
+    end
+
     for r = 1, ROWS do
         for c = 1, COLS do
             local v = state.board[r] and state.board[r][c] or 0
             local tex = cells[r][c]
-            if v ~= 0 then
+            if flashSet[r] then
+                tex:SetColorTexture(1.0, 0.96, 0.70, 1)
+            elseif v ~= 0 then
                 local col = COLORS[v]
                 tex:SetColorTexture(col[1], col[2], col[3], 1)
             else
@@ -195,10 +224,25 @@ local function Render()
         end
     end
 
-    -- Draw active piece
-    if not state.gameOver then
+    -- Draw ghost & active piece
+    if not state.gameOver and not flashRows then
         local shape = SHAPES[state.curType][state.curRot]
         local col = COLORS[state.curType]
+
+        local ghostY = state.curY
+        while CanPlace(state.curType, state.curRot, state.curX, ghostY + 1) do
+            ghostY = ghostY + 1
+        end
+        if ghostY > state.curY then
+            for i = 1, 4 do
+                local x = state.curX + shape[i][1]
+                local y = ghostY + shape[i][2]
+                if y >= 1 and y <= ROWS and x >= 1 and x <= COLS then
+                    cells[y][x]:SetColorTexture(0.09 + col[1] * 0.25, 0.10 + col[2] * 0.25, 0.14 + col[3] * 0.25, 1)
+                end
+            end
+        end
+
         for i = 1, 4 do
             local x = state.curX + shape[i][1]
             local y = state.curY + shape[i][2]
@@ -250,7 +294,7 @@ local function Render()
 end
 
 local function Move(dx, dy)
-    if state.gameOver or state.paused then
+    if state.gameOver or state.paused or flashRows then
         return false
     end
     if CanPlace(state.curType, state.curRot, state.curX + dx, state.curY + dy) then
@@ -267,7 +311,7 @@ local function Move(dx, dy)
 end
 
 local function Rotate()
-    if state.gameOver or state.paused then
+    if state.gameOver or state.paused or flashRows then
         return
     end
     local nextRot = (state.curRot % 4) + 1
@@ -284,7 +328,7 @@ local function Rotate()
 end
 
 local function HardDrop()
-    if state.gameOver or state.paused then
+    if state.gameOver or state.paused or flashRows then
         return
     end
     local dropped = 0
@@ -410,6 +454,17 @@ function game:Create(parent)
         if not f:IsShown() or state.gameOver or state.paused then
             return
         end
+        if flashRows then
+            flashTimer = flashTimer - elapsed
+            if flashTimer <= 0 then
+                local cleared = flashRows
+                flashRows = nil
+                CollapseRows(cleared)
+                SpawnPiece()
+                Render()
+            end
+            return
+        end
         local interval = math.max(0.12, 0.72 - (state.level - 1) * 0.06)
         dropTimer = dropTimer + elapsed
         if dropTimer >= interval then
@@ -422,6 +477,8 @@ function game:Create(parent)
 end
 
 function game:Reset()
+    flashRows = nil
+    flashTimer = 0
     state.board = EmptyBoard()
     state.score = 0
     state.lines = 0
@@ -471,6 +528,12 @@ function game:SaveState()
 end
 
 function game:OnHide()
+    if flashRows then
+        local cleared = flashRows
+        flashRows = nil
+        CollapseRows(cleared)
+        SpawnPiece()
+    end
     if not state.gameOver then
         state.paused = true
     end

@@ -18,6 +18,7 @@ local state = {
 }
 
 local cells = {}
+local toggleAnims = {}
 local ui = {}
 
 local function ToggleAt(g, r, c)
@@ -106,6 +107,13 @@ local function OnCellClick(r, c)
     end
     ToggleAt(state.grid, r, c)
     state.moves = state.moves + 1
+    local dirs = { {0,0}, {-1,0}, {1,0}, {0,-1}, {0,1} }
+    for _, d in ipairs(dirs) do
+        local nr, nc = r + d[1], c + d[2]
+        if nr >= 1 and nr <= SIZE and nc >= 1 and nc <= SIZE then
+            toggleAnims[nr .. "," .. nc] = 0
+        end
+    end
     Render()
 end
 
@@ -156,6 +164,22 @@ function game:Create(parent)
     local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
     tip:SetText("Click a rune to toggle it and its 4 neighbors. Turn all off!")
+
+    f:SetScript("OnUpdate", function(_, elapsed)
+        for key, t in pairs(toggleAnims) do
+            t = t + elapsed
+            local p = t / 0.14
+            local r, c = key:match("^(%d+),(%d+)$")
+            local btn = r and c and cells[tonumber(r)] and cells[tonumber(r)][tonumber(c)]
+            if p >= 1 or not btn then
+                toggleAnims[key] = nil
+                if btn then btn:SetAlpha(1) end
+            else
+                toggleAnims[key] = t
+                btn:SetAlpha(0.35 + 0.65 * p)
+            end
+        end
+    end)
 
     return f
 end

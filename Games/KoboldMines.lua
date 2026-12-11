@@ -32,6 +32,7 @@ local state = {
 
 local flagMode = false
 local cells = {}
+local revealAnims = {}
 local ui = {}
 
 local function NewGrid(val)
@@ -86,6 +87,7 @@ local function RevealFlood(startR, startC)
         local r, c = cur[1], cur[2]
         if r >= 1 and r <= SIZE and c >= 1 and c <= SIZE and not state.revealed[r][c] and not state.flagged[r][c] then
             state.revealed[r][c] = true
+            revealAnims[r .. "," .. c] = 0
             if not state.mines[r][c] and CountAdjacent(r, c) == 0 then
                 for dr = -1, 1 do
                     for dc = -1, 1 do
@@ -257,6 +259,22 @@ function game:Create(parent)
     local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
     tip:SetText("Left-click to dig, Right-click (or Flag mode) to mark mines.")
+
+    f:SetScript("OnUpdate", function(_, elapsed)
+        for key, t in pairs(revealAnims) do
+            t = t + elapsed
+            local p = t / 0.14
+            local r, c = key:match("^(%d+),(%d+)$")
+            local btn = r and c and cells[tonumber(r)] and cells[tonumber(r)][tonumber(c)]
+            if p >= 1 or not btn then
+                revealAnims[key] = nil
+                if btn then btn:SetAlpha(1) end
+            else
+                revealAnims[key] = t
+                btn:SetAlpha(0.25 + 0.75 * p)
+            end
+        end
+    end)
 
     return f
 end

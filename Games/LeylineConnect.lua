@@ -410,11 +410,28 @@ function game:Create(parent)
     board:SetBackdropBorderColor(0.35, 0.38, 0.48, 1)
     ui.board = board
 
-    -- Global mouse-up detector while dragging
-    f:SetScript("OnUpdate", function()
+    -- Global mouse-up detector while dragging + dot pulse on completed pairs
+    local pulseTime = 0
+    f:SetScript("OnUpdate", function(_, elapsed)
         if isDragging and not IsMouseButtonDown("LeftButton") then
             isDragging = false
             activeColor = nil
+        end
+        local lvl = GetLevel()
+        local n = lvl.size
+        local cellPx = math.floor(BOARD_PX / n)
+        pulseTime = pulseTime + elapsed
+        local pulse = 0.5 + 0.5 * math.sin(pulseTime * 5)
+        for colorIdx, pair in ipairs(lvl.pairs) do
+            if IsPairComplete(colorIdx) then
+                local sz = cellPx * (0.54 + 0.08 * pulse)
+                for _, pt in ipairs(pair) do
+                    local cf = cellFrames[pt[1]] and cellFrames[pt[1]][pt[2]]
+                    if cf and cf.dot and cf.dot:IsShown() then
+                        cf.dot:SetSize(sz, sz)
+                    end
+                end
+            end
         end
     end)
 
