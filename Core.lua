@@ -68,10 +68,15 @@ function TG:InitDB()
     TaxiGamesDB = TaxiGamesDB or {}
     TaxiGamesDB.games = TaxiGamesDB.games or {}
     TaxiGamesDB.stats = TaxiGamesDB.stats or {}
+    TaxiGamesDB.hiddenGames = TaxiGamesDB.hiddenGames or {}
     TaxiGamesDB.minimap = TaxiGamesDB.minimap or { angle = 220, hide = false }
     if TaxiGamesDB.colorblind == nil then
         TaxiGamesDB.colorblind = false
     end
+end
+
+function TG:IsGameHidden(gameId)
+    return TaxiGamesDB and TaxiGamesDB.hiddenGames and TaxiGamesDB.hiddenGames[gameId] == true
 end
 
 function TG:IsColorblind()
@@ -484,8 +489,12 @@ function TG:RefreshLibraryUI()
             btn.desc:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 10, 4)
             btn.desc:SetTextColor(0.75, 0.78, 0.85)
 
+            local hideBtn = self:CreateFlatButton(btn, 46, 22, "Hide", { 0.24, 0.18, 0.20 })
+            hideBtn:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+            btn.hideBtn = hideBtn
+
             btn.badge = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            btn.badge:SetPoint("RIGHT", btn, "RIGHT", -10, 0)
+            btn.badge:SetPoint("RIGHT", hideBtn, "LEFT", -8, 0)
 
             btn:SetScript("OnEnter", function(self)
                 self:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
@@ -508,11 +517,34 @@ function TG:RefreshLibraryUI()
 
         local isCurrent = (self.activeGame and self.activeGame.id == game.id)
         local hasSave = self:HasSavedProgress(game.id)
+        local isHidden = self:IsGameHidden(game.id)
+
+        if isHidden then
+            btn.title:SetText(game.name .. " |cff888888(Hidden)|r")
+            btn.desc:SetTextColor(0.45, 0.48, 0.54)
+            btn.hideBtn.label:SetText("Show")
+            btn.hideBtn:SetBackdropColor(0.32, 0.16, 0.16, 0.95)
+        else
+            btn.title:SetText(game.name)
+            btn.desc:SetTextColor(0.75, 0.78, 0.85)
+            btn.hideBtn.label:SetText("Hide")
+            btn.hideBtn:SetBackdropColor(0.18, 0.20, 0.26, 0.95)
+        end
+
+        btn.hideBtn:SetScript("OnClick", function()
+            TG:InitDB()
+            TaxiGamesDB.hiddenGames[game.id] = not TG:IsGameHidden(game.id) or nil
+            TG:RefreshLibraryUI()
+        end)
 
         if isCurrent then
             btn:SetBackdropColor(0.14, 0.22, 0.34, 0.95)
             btn:SetBackdropBorderColor(0.35, 0.75, 0.95, 1)
             btn.badge:SetText("|cff55ccffPlaying|r")
+        elseif isHidden then
+            btn:SetBackdropColor(0.08, 0.09, 0.12, 0.95)
+            btn:SetBackdropBorderColor(0.25, 0.27, 0.34, 0.9)
+            btn.badge:SetText("")
         elseif hasSave then
             btn:SetBackdropColor(0.14, 0.16, 0.22, 0.95)
             btn:SetBackdropBorderColor(0.35, 0.38, 0.48, 0.9)
@@ -591,13 +623,24 @@ function TG:SwitchToRandomGame(excludeCurrent)
     if #self.games == 0 then
         return
     end
-    if #self.games == 1 then
-        self:LoadGame(self.games[1].id)
+
+    local visible = {}
+    for _, g in ipairs(self.games) do
+        if not self:IsGameHidden(g.id) then
+            table.insert(visible, g)
+        end
+    end
+    if #visible == 0 then
+        visible = self.games
+    end
+
+    if #visible == 1 then
+        self:LoadGame(visible[1].id)
         return
     end
 
     local candidates = {}
-    for _, g in ipairs(self.games) do
+    for _, g in ipairs(visible) do
         if not excludeCurrent or not self.activeGame or g.id ~= self.activeGame.id then
             table.insert(candidates, g)
         end
