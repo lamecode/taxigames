@@ -1,19 +1,20 @@
 local _, TG = ...
 
+local SIZE = 9
+local WIN_LEN = 5
+local CELL = 34
+local GAP = 2
+
 local game = {
     id = "tic_tac_toe",
     name = "Tic-Tac-Toe",
-    description = "Classic 3x3 X vs O against a smart opponent.",
+    description = "9x9 board: get 5 in a row against a smart opponent.",
 }
 
-local LINES = {
-    {1, 2, 3}, {4, 5, 6}, {7, 8, 9},
-    {1, 4, 7}, {2, 5, 8}, {3, 6, 9},
-    {1, 5, 9}, {3, 5, 7},
-}
+local DIRS = { {0, 1}, {1, 0}, {1, 1}, {1, -1} }
 
 local state = {
-    board = { "", "", "", "", "", "", "", "", "" },
+    board = {},
     wins = 0,
     draws = 0,
     losses = 0,
@@ -24,14 +25,47 @@ local state = {
 local cells = {}
 local ui = {}
 
+local function Idx(r, c)
+    return (r - 1) * SIZE + c
+end
+
+local function NewBoard()
+    local b = {}
+    for i = 1, SIZE * SIZE do
+        b[i] = ""
+    end
+    return b
+end
+
 local function CheckWinner(b)
-    for _, l in ipairs(LINES) do
-        local a, c, d = b[l[1]], b[l[2]], b[l[3]]
-        if a ~= "" and a == c and c == d then
-            return a, l
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            local mark = b[Idx(r, c)]
+            if mark ~= "" then
+                for _, d in ipairs(DIRS) do
+                    local er = r + d[1] * (WIN_LEN - 1)
+                    local ec = c + d[2] * (WIN_LEN - 1)
+                    if er >= 1 and er <= SIZE and ec >= 1 and ec <= SIZE then
+                        local line = { Idx(r, c) }
+                        local ok = true
+                        for k = 1, WIN_LEN - 1 do
+                            local idx = Idx(r + d[1] * k, c + d[2] * k)
+                            if b[idx] ~= mark then
+                                ok = false
+                                break
+                            end
+                            table.insert(line, idx)
+                        end
+                        if ok then
+                            return mark, line
+                        end
+                    end
+                end
+            end
         end
     end
-    for i = 1, 9 do
+
+    for i = 1, SIZE * SIZE do
         if b[i] == "" then
             return nil, nil
         end
@@ -39,60 +73,103 @@ local function CheckWinner(b)
     return "DRAW", nil
 end
 
-local function FindWinningMove(b, mark)
-    for _, l in ipairs(LINES) do
-        local count = 0
-        local emptyIdx = nil
-        for _, idx in ipairs(l) do
-            if b[idx] == mark then
-                count = count + 1
-            elseif b[idx] == "" then
-                emptyIdx = idx
-            end
-        end
-        if count == 2 and emptyIdx then
-            return emptyIdx
+local function EvalDirection(b, r, c, dr, dc, mark)
+    local count = 1
+    local openEnds = 0
+
+    local step = 1
+    while true do
+        local nr, nc = r + dr * step, c + dc * step
+        if nr < 1 or nr > SIZE or nc < 1 or nc > SIZE then break end
+        local v = b[Idx(nr, nc)]
+        if v == mark then
+            count = count + 1
+            step = step + 1
+        elseif v == "" then
+            openEnds = openEnds + 1
+            break
+        else
+            break
         end
     end
-    return nil
+
+    step = 1
+    while true do
+        local nr, nc = r - dr * step, c - dc * step
+        if nr < 1 or nr > SIZE or nc < 1 or nc > SIZE then break end
+        local v = b[Idx(nr, nc)]
+        if v == mark then
+            count = count + 1
+            step = step + 1
+        elseif v == "" then
+            openEnds = openEnds + 1
+            break
+        else
+            break
+        end
+    end
+
+    return count, openEnds
+end
+
+local function ScoreCell(b, r, c, mark, isOffense)
+    local total = 0
+    for _, d in ipairs(DIRS) do
+        local cnt, openEnds = EvalDirection(b, r, c, d[1], d[2], mark)
+        if cnt >= WIN_LEN then
+            total = total + (isOffense and 100000 or 60000)
+        elseif cnt == 4 then
+            if openEnds == 2 then
+                total = total + (isOffense and 15000 or 10000)
+            elseif openEnds == 1 then
+                total = total + (isOffense and 3000 or 2200)
+            end
+        elseif cnt == 3 then
+            if openEnds == 2 then
+                total = total + (isOffense and 1200 or 900)
+            elseif openEnds == 1 then
+                total = total + (isOffense and 200 or 150)
+            end
+        elseif cnt == 2 then
+            if openEnds == 2 then
+                total = total + (isOffense and 90 or 70)
+            elseif openEnds == 1 then
+                total = total + (isOffense and 20 or 15)
+            end
+        end
+    end
+    return total
 end
 
 local function AIMove()
     if state.roundOver then
         return
     end
-    local move = FindWinningMove(state.board, "O")
-    if not move then
-        move = FindWinningMove(state.board, "X")
-    end
-    if not move and state.board[5] == "" then
-        move = 5
-    end
-    if not move then
-        local corners = {}
-        for _, idx in ipairs({ 1, 3, 7, 9 }) do
+    local bestScore = -1
+    local bestMoves = {}
+    local center = (SIZE + 1) / 2
+
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            local idx = Idx(r, c)
             if state.board[idx] == "" then
-                table.insert(corners, idx)
+                local off = ScoreCell(state.board, r, c, "O", true)
+                local def = ScoreCell(state.board, r, c, "X", false)
+                local centerBias = 10 - (math.abs(r - center) + math.abs(c - center))
+                local s = off + def + centerBias
+                if s > bestScore then
+                    bestScore = s
+                    bestMoves = { idx }
+                elseif s == bestScore then
+                    table.insert(bestMoves, idx)
+                end
             end
-        end
-        if #corners > 0 then
-            move = corners[math.random(1, #corners)]
-        end
-    end
-    if not move then
-        local avail = {}
-        for i = 1, 9 do
-            if state.board[i] == "" then
-                table.insert(avail, i)
-            end
-        end
-        if #avail > 0 then
-            move = avail[math.random(1, #avail)]
         end
     end
 
-    if move then
-        state.board[move] = "O"
+    if #bestMoves > 0 then
+        local pick = bestMoves[math.random(1, #bestMoves)]
+        state.board[pick] = "O"
     end
 end
 
@@ -107,7 +184,7 @@ local function Render(winLine)
         end
     end
 
-    for i = 1, 9 do
+    for i = 1, SIZE * SIZE do
         local btn = cells[i]
         local v = state.board[i] or ""
         btn.label:SetText(v)
@@ -120,7 +197,7 @@ local function Render(winLine)
         end
 
         if winSet[i] then
-            btn:SetBackdropColor(0.18, 0.32, 0.22, 1)
+            btn:SetBackdropColor(0.18, 0.36, 0.22, 1)
         else
             btn:SetBackdropColor(0.12, 0.14, 0.19, 1)
         end
@@ -131,9 +208,9 @@ local function Render(winLine)
 end
 
 local function NewRound()
-    state.board = { "", "", "", "", "", "", "", "", "" }
+    state.board = NewBoard()
     state.roundOver = false
-    state.resultText = "Your turn (X)"
+    state.resultText = "Your turn (X) - 5 in a row to win"
     Render(nil)
 end
 
@@ -184,25 +261,22 @@ local function OnCellClick(idx)
         return
     end
 
-    state.resultText = "Your turn (X)"
+    state.resultText = "Your turn (X) - 5 in a row to win"
     Render(nil)
 end
 
 function game:Create(parent)
     local f = CreateFrame("Frame", nil, parent)
 
-    local resultLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    resultLabel:SetPoint("TOP", f, "TOP", 0, -24)
-    resultLabel:SetText("Your turn (X)")
+    local resultLabel = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    resultLabel:SetPoint("TOP", f, "TOP", 0, -12)
+    resultLabel:SetText("Your turn (X) - 5 in a row to win")
     ui.resultLabel = resultLabel
 
-    local gridSize = 270
-    local cellSize = 84
-    local gap = 9
-
+    local boardSize = SIZE * CELL + (SIZE + 1) * GAP
     local board = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    board:SetSize(gridSize, gridSize)
-    board:SetPoint("TOP", resultLabel, "BOTTOM", 0, -18)
+    board:SetSize(boardSize, boardSize)
+    board:SetPoint("TOP", resultLabel, "BOTTOM", 0, -10)
     board:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
         edgeFile = "Interface\\Buttons\\WHITE8X8",
@@ -211,20 +285,21 @@ function game:Create(parent)
     board:SetBackdropColor(0.06, 0.07, 0.10, 1)
     board:SetBackdropBorderColor(0.32, 0.35, 0.44, 1)
 
-    for i = 1, 9 do
-        local r = math.floor((i - 1) / 3) + 1
-        local c = ((i - 1) % 3) + 1
-        local btn = TG:CreateFlatButton(board, cellSize, cellSize, "")
-        btn:SetPoint("TOPLEFT", board, "TOPLEFT", (c - 1) * (cellSize + gap), -(r - 1) * (cellSize + gap))
-        btn.label:SetFontObject("GameFontNormalHuge")
-        btn:SetScript("OnClick", function()
-            OnCellClick(i)
-        end)
-        cells[i] = btn
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            local idx = Idx(r, c)
+            local btn = TG:CreateFlatButton(board, CELL, CELL, "")
+            btn:SetPoint("TOPLEFT", board, "TOPLEFT", GAP + (c - 1) * (CELL + GAP), -GAP - (r - 1) * (CELL + GAP))
+            btn.label:SetFontObject("GameFontNormalLarge")
+            btn:SetScript("OnClick", function()
+                OnCellClick(idx)
+            end)
+            cells[idx] = btn
+        end
     end
 
-    local nextRoundBtn = TG:CreateFlatButton(f, 120, 28, "Next Round", { 0.18, 0.30, 0.44 })
-    nextRoundBtn:SetPoint("TOP", board, "BOTTOM", 0, -18)
+    local nextRoundBtn = TG:CreateFlatButton(f, 120, 26, "Next Round", { 0.18, 0.30, 0.44 })
+    nextRoundBtn:SetPoint("TOP", board, "BOTTOM", 0, -14)
     nextRoundBtn:SetScript("OnClick", NewRound)
 
     return f
@@ -238,17 +313,20 @@ function game:Reset()
 end
 
 function game:LoadState(saved)
-    if saved and saved.board then
+    if saved and saved.board and #saved.board == (SIZE * SIZE) then
         state.board = saved.board
         state.wins = saved.wins or 0
         state.draws = saved.draws or 0
         state.losses = saved.losses or 0
         state.roundOver = saved.roundOver or false
-        state.resultText = saved.resultText or "Your turn (X)"
+        state.resultText = saved.resultText or "Your turn (X) - 5 in a row to win"
         local _, line = CheckWinner(state.board)
         Render(line)
     else
-        self:Reset()
+        state.wins = (saved and saved.wins) or 0
+        state.draws = (saved and saved.draws) or 0
+        state.losses = (saved and saved.losses) or 0
+        NewRound()
     end
 end
 

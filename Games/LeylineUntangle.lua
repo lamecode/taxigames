@@ -24,6 +24,22 @@ local selectedNode = nil
 local nodeBtns = {}
 local edgeLines = {}
 local ui = {}
+local swapAnim = nil
+local SWAP_DURATION = 0.14
+
+local function GetNodeRenderCoords(nodeIdx, n)
+    if swapAnim then
+        local ease = 1 - (1 - swapAnim.t) * (1 - swapAnim.t)
+        if nodeIdx == swapAnim.a then
+            return swapAnim.ax1 + (swapAnim.ax2 - swapAnim.ax1) * ease,
+                   swapAnim.ay1 + (swapAnim.ay2 - swapAnim.ay1) * ease
+        elseif nodeIdx == swapAnim.b then
+            return swapAnim.bx1 + (swapAnim.bx2 - swapAnim.bx1) * ease,
+                   swapAnim.by1 + (swapAnim.by2 - swapAnim.by1) * ease
+        end
+    end
+    return SlotCoords(state.pos[nodeIdx], n)
+end
 
 local function SlotCoords(slot, n)
     local angle = (slot - 1) * (2 * math.pi / n) - (math.pi / 2)
@@ -122,6 +138,31 @@ local function GeneratePuzzle()
     return n, edges, pos
 end
 
+local function RenderPositionsOnly()
+    if not game.frame then
+        return
+    end
+    local n = state.numNodes
+    for i = 1, #state.edges do
+        local e = state.edges[i]
+        local line = edgeLines[i]
+        if e and line then
+            local x1, y1 = GetNodeRenderCoords(e[1], n)
+            local x2, y2 = GetNodeRenderCoords(e[2], n)
+            line:SetStartPoint("CENTER", ui.board, x1, y1)
+            line:SetEndPoint("CENTER", ui.board, x2, y2)
+        end
+    end
+    for i = 1, n do
+        local btn = nodeBtns[i]
+        if btn then
+            local x, y = GetNodeRenderCoords(i, n)
+            btn:ClearAllPoints()
+            btn:SetPoint("CENTER", ui.board, "CENTER", x, y)
+        end
+    end
+end
+
 local function Render()
     if not game.frame then
         return
@@ -188,9 +229,20 @@ local function Render()
     end
 end
 
+local function FinishSwapAnim()
+    if not swapAnim then
+        return
+    end
+    swapAnim = nil
+    Render()
+end
+
 local function OnNodeClick(nodeIdx)
     if state.won then
         return
+    end
+    if swapAnim then
+        FinishSwapAnim()
     end
     if not selectedNode then
         selectedNode = nodeIdx
@@ -202,10 +254,30 @@ local function OnNodeClick(nodeIdx)
         Render()
         return
     end
-    state.pos[selectedNode], state.pos[nodeIdx] = state.pos[nodeIdx], state.pos[selectedNode]
+
+    local a, b = selectedNode, nodeIdx
+    local n = state.numNodes
+    local ax1, ay1 = SlotCoords(state.pos[a], n)
+    local bx1, by1 = SlotCoords(state.pos[b], n)
+
+    state.pos[a], state.pos[b] = state.pos[b], state.pos[a]
     state.moves = state.moves + 1
     selectedNode = nil
-    Render()
+
+    local ax2, ay2 = SlotCoords(state.pos[a], n)
+    local bx2, by2 = SlotCoords(state.pos[b], n)
+
+    if game.frame and game.frame:IsShown() then
+        swapAnim = {
+            a = a, b = b,
+            ax1 = ax1, ay1 = ay1, ax2 = ax2, ay2 = ay2,
+            bx1 = bx1, by1 = by1, bx2 = bx2, by2 = by2,
+            elapsed = 0, t = 0,
+        }
+        RenderPositionsOnly()
+    else
+        Render()
+    end
 end
 
 function game:Create(parent)
@@ -246,6 +318,7 @@ function game:Create(parent)
     local newBtn = TG:CreateFlatButton(f, 96, 24, "New Puzzle")
     newBtn:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -12)
     newBtn:SetScript("OnClick", function()
+        swapAnim = nil
         selectedNode = nil
         state.moves = 0
         state.won = false
@@ -256,6 +329,7 @@ function game:Create(parent)
     local nextBtn = TG:CreateFlatButton(f, 96, 24, "Next Level >", { 0.18, 0.42, 0.24 })
     nextBtn:SetPoint("TOPRIGHT", board, "BOTTOMRIGHT", 0, -12)
     nextBtn:SetScript("OnClick", function()
+        swapAnim = nil
         selectedNode = nil
         state.level = state.level + 1
         state.moves = 0
@@ -270,10 +344,24 @@ function game:Create(parent)
     tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
     tip:SetText("Click two nodes to swap them until no red lines cross.")
 
+    f:SetScript("OnUpdate", function(_, elapsed)
+        if not swapAnim then
+            return
+        end
+        swapAnim.elapsed = swapAnim.elapsed + elapsed
+        swapAnim.t = swapAnim.elapsed / SWAP_DURATION
+        if swapAnim.t >= 1 then
+            FinishSwapAnim()
+        else
+            RenderPositionsOnly()
+        end
+    end)
+
     return f
 end
 
 function game:Reset()
+    swapAnim = nil
     selectedNode = nil
     state.level = 1
     state.moves = 0
@@ -283,6 +371,7 @@ function game:Reset()
 end
 
 function game:LoadState(saved)
+    swapAnim = nil
     selectedNode = nil
     if saved and saved.edges and saved.pos then
         state.level = saved.level or 1
