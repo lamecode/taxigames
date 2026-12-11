@@ -6,7 +6,7 @@ local CELL = 18
 local game = {
     id = "serpent",
     name = "Serpent",
-    description = "Eat arcane orbs to grow longer without hitting walls or yourself.",
+    description = "Eat arcane orbs to grow longer without biting yourself.",
 }
 
 local state = {
@@ -114,10 +114,15 @@ local function Step()
     elseif state.dir == "RIGHT" then nc = nc + 1
     end
 
-    if nr < 1 or nr > SIZE or nc < 1 or nc > SIZE then
-        state.gameOver = true
-        Render()
-        return
+    if nr < 1 then
+        nr = SIZE
+    elseif nr > SIZE then
+        nr = 1
+    end
+    if nc < 1 then
+        nc = SIZE
+    elseif nc > SIZE then
+        nc = 1
     end
 
     local ate = (state.food and nr == state.food[1] and nc == state.food[2])
