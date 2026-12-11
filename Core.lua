@@ -69,6 +69,42 @@ function TG:InitDB()
     TaxiGamesDB.games = TaxiGamesDB.games or {}
     TaxiGamesDB.stats = TaxiGamesDB.stats or {}
     TaxiGamesDB.minimap = TaxiGamesDB.minimap or { angle = 220, hide = false }
+    if TaxiGamesDB.colorblind == nil then
+        TaxiGamesDB.colorblind = false
+    end
+end
+
+function TG:IsColorblind()
+    return TaxiGamesDB and TaxiGamesDB.colorblind == true
+end
+
+function TG:BuildSettings()
+    if self.settingsCategory or not (Settings and Settings.RegisterVerticalLayoutCategory) then
+        return
+    end
+    self:InitDB()
+    local category = Settings.RegisterVerticalLayoutCategory("TaxiGames")
+    local setting = Settings.RegisterAddOnSetting(
+        category,
+        "TaxiGames_colorblind",
+        "colorblind",
+        TaxiGamesDB,
+        Settings.VarType.Boolean,
+        "Colorblind Mode",
+        false
+    )
+    Settings.CreateCheckbox(category, setting, "Show symbols on colored orbs in Runelocked Match.")
+    if setting.SetValueChangedCallback then
+        setting:SetValueChangedCallback(function()
+            if TG.activeGame and TG.activeGame.Refresh then
+                TG.activeGame:Refresh()
+            elseif TG.activeGame and TG.activeGame.OnShow and TG.mainFrame and TG.mainFrame:IsShown() then
+                TG.activeGame:OnShow()
+            end
+        end)
+    end
+    Settings.RegisterAddOnCategory(category)
+    self.settingsCategory = category
 end
 
 function TG:GetStatsTable(gameId)
@@ -740,6 +776,7 @@ watcher:SetScript("OnEvent", function(self, event, arg1)
         TG:InitDB()
         math.randomseed(time() % 2147483647)
         TG:BuildMinimapButton()
+        TG:BuildSettings()
     elseif event == "PLAYER_LOGOUT" then
         TG:SaveCurrentGame()
     elseif event == "TAXIMAP_CLOSED" or event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED" or event == "PLAYER_ENTERING_WORLD" then
@@ -772,6 +809,14 @@ SlashCmdList["TAXIGAMES"] = function(msg)
         else
             btn:Show()
             print("|cff55ccffTaxiGames:|r Minimap icon shown.")
+        end
+        return
+    elseif cmd == "colorblind" then
+        TG:InitDB()
+        TaxiGamesDB.colorblind = not TaxiGamesDB.colorblind
+        print("|cff55ccffTaxiGames:|r Colorblind mode " .. (TaxiGamesDB.colorblind and "|cff55ee77ON|r" or "|cffff5555OFF|r"))
+        if TG.activeGame and TG.activeGame.Refresh then
+            TG.activeGame:Refresh()
         end
         return
     end

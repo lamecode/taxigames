@@ -16,59 +16,135 @@ local RUNE_STYLES = {
 local game = {
     id = "rune_match",
     name = "Runelocked Match",
-    description = "Click two adjacent orbs to match 3+ of the same color.",
+    description = "Swap orbs to match 3+ and trigger Candy-style powerups.",
 }
 
 local state = {
-    grid = {},
+    grid = {}, -- grid[r][c] = { color = 1..5 (0 for COLOR bomb), power = nil|"ROW"|"COL"|"BOMB"|"COLOR" }
     score = 0,
     level = 1,
 }
 
 local selected = nil
-local cascading = false
-local cascadeTimer = 0
 local combo = 0
+local lastSwap = nil -- { r1, c1, r2, c2 }
 local cells = {}
+local animTiles = {}
+local anim = nil -- { mode = "SWAP"|"POP"|"FALL", elapsed = 0, duration = 0.14, ... }
 local ui = {}
 
-local function FindMatches(g)
-    local matched = {}
+local function CellPos(r, c)
+    return GAP + (c - 1) * (CELL + GAP), -GAP - (r - 1) * (CELL + GAP)
+end
+
+local function MakeOrb(color, power)
+    return { color = color, power = power }
+end
+
+local function NormalizeGrid(g)
     for r = 1, SIZE do
-        matched[r] = {}
+        g[r] = g[r] or {}
+        for c = 1, SIZE do
+            if type(g[r][c]) == "number" then
+                g[r][c] = (g[r][c] > 0) and MakeOrb(g[r][c], nil) or nil
+            end
+        end
+    end
+end
+
+local function StyleOrbButton(btn, orb, isSelected)
+    if not orb then
+        btn:SetBackdropColor(0.08, 0.09, 0.12, 1)
+        btn:SetBackdropBorderColor(0.20, 0.22, 0.28, 0.8)
+        btn.label:SetText("")
+        btn:SetAlpha(1)
+        btn:SetSize(CELL, CELL)
+        return
     end
 
-    -- Horizontal
+    local cb = TG:IsColorblind()
+    local text = ""
+
+    if orb.power == "COLOR" then
+        btn:SetBackdropColor(0.22, 0.16, 0.34, 1)
+        btn:SetBackdropBorderColor(1.0, 0.88, 0.30, 1)
+        text = "*"
+        btn.label:SetTextColor(1.0, 0.92, 0.45)
+    else
+        local style = RUNE_STYLES[orb.color] or RUNE_STYLES[1]
+        btn:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], 1)
+        btn.label:SetTextColor(1, 1, 1)
+
+        if orb.power == "ROW" then
+            btn:SetBackdropBorderColor(0.95, 0.95, 1.0, 1)
+            text = "<>"
+        elseif orb.power == "COL" then
+            btn:SetBackdropBorderColor(0.95, 0.95, 1.0, 1)
+            text = "||"
+        elseif orb.power == "BOMB" then
+            btn:SetBackdropBorderColor(1.0, 0.65, 0.15, 1)
+            text = "@"
+        elseif cb then
+            btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
+            text = style.sym
+        else
+            btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
+            text = ""
+        end
+    end
+
+    if isSelected then
+        btn:SetBackdropBorderColor(1, 0.95, 0.35, 1)
+    end
+    btn.label:SetText(text)
+    btn:SetAlpha(1)
+    btn:SetSize(CELL, CELL)
+end
+
+-- Find all horizontal and vertical runs >= 3, plus powerup spawn info
+local function FindMatchGroups(g)
+    local hGroups = {}
+    local vGroups = {}
+    local matched = {}
+    for r = 1, SIZE do matched[r] = {} end
+
     for r = 1, SIZE do
         local c = 1
         while c <= SIZE do
-            local col = g[r][c]
+            local orb = g[r][c]
+            local col = orb and orb.color or 0
             local len = 1
-            while c + len <= SIZE and g[r][c + len] == col and col ~= 0 do
+            while col > 0 and c + len <= SIZE and g[r][c + len] and g[r][c + len].color == col do
                 len = len + 1
             end
-            if col ~= 0 and len >= 3 then
+            if col > 0 and len >= 3 then
+                local cellsList = {}
                 for k = 0, len - 1 do
-                    matched[r][c + k] = true
+                    matched[r][c + k] = (matched[r][c + k] or 0) + 1
+                    table.insert(cellsList, { r, c + k })
                 end
+                table.insert(hGroups, { color = col, len = len, cells = cellsList, dir = "H" })
             end
             c = c + len
         end
     end
 
-    -- Vertical
     for c = 1, SIZE do
         local r = 1
         while r <= SIZE do
-            local col = g[r][c]
+            local orb = g[r][c]
+            local col = orb and orb.color or 0
             local len = 1
-            while r + len <= SIZE and g[r + len][c] == col and col ~= 0 do
+            while col > 0 and r + len <= SIZE and g[r + len][c] and g[r + len][c].color == col do
                 len = len + 1
             end
-            if col ~= 0 and len >= 3 then
+            if col > 0 and len >= 3 then
+                local cellsList = {}
                 for k = 0, len - 1 do
-                    matched[r + k][c] = true
+                    matched[r + k][c] = (matched[r + k][c] or 0) + 1
+                    table.insert(cellsList, { r + k, c })
                 end
+                table.insert(vGroups, { color = col, len = len, cells = cellsList, dir = "V" })
             end
             r = r + len
         end
@@ -82,21 +158,29 @@ local function FindMatches(g)
             end
         end
     end
-    return count, matched
+    return count, matched, hGroups, vGroups
 end
 
 local function HasValidMove(g)
     for r = 1, SIZE do
         for c = 1, SIZE do
+            local o = g[r][c]
+            if o and o.power == "COLOR" then
+                return true
+            end
             if c < SIZE then
+                local o2 = g[r][c + 1]
+                if o and o2 and o.power and o2.power then return true end
                 g[r][c], g[r][c + 1] = g[r][c + 1], g[r][c]
-                local cnt = FindMatches(g)
+                local cnt = FindMatchGroups(g)
                 g[r][c], g[r][c + 1] = g[r][c + 1], g[r][c]
                 if cnt > 0 then return true end
             end
             if r < SIZE then
+                local o2 = g[r + 1][c]
+                if o and o2 and o.power and o2.power then return true end
                 g[r][c], g[r + 1][c] = g[r + 1][c], g[r][c]
-                local cnt = FindMatches(g)
+                local cnt = FindMatchGroups(g)
                 g[r][c], g[r + 1][c] = g[r + 1][c], g[r][c]
                 if cnt > 0 then return true end
             end
@@ -111,27 +195,26 @@ local function GenerateBoard()
         for r = 1, SIZE do
             g[r] = {}
             for c = 1, SIZE do
-                local forbidden1 = (c >= 3 and g[r][c - 1] == g[r][c - 2]) and g[r][c - 1] or 0
-                local forbidden2 = (r >= 3 and g[r - 1][c] == g[r - 2][c]) and g[r - 1][c] or 0
+                local f1 = (c >= 3 and g[r][c - 1] and g[r][c - 2] and g[r][c - 1].color == g[r][c - 2].color) and g[r][c - 1].color or 0
+                local f2 = (r >= 3 and g[r - 1][c] and g[r - 2][c] and g[r - 1][c].color == g[r - 2][c].color) and g[r - 1][c].color or 0
                 local choices = {}
                 for k = 1, NUM_COLORS do
-                    if k ~= forbidden1 and k ~= forbidden2 then
+                    if k ~= f1 and k ~= f2 then
                         table.insert(choices, k)
                     end
                 end
-                g[r][c] = choices[math.random(1, #choices)]
+                g[r][c] = MakeOrb(choices[math.random(1, #choices)], nil)
             end
         end
         if HasValidMove(g) then
             return g
         end
     end
-    -- Fallback
     local g = {}
     for r = 1, SIZE do
         g[r] = {}
         for c = 1, SIZE do
-            g[r][c] = math.random(1, NUM_COLORS)
+            g[r][c] = MakeOrb(math.random(1, NUM_COLORS), nil)
         end
     end
     return g
@@ -143,21 +226,8 @@ local function Render()
     end
     for r = 1, SIZE do
         for c = 1, SIZE do
-            local btn = cells[r][c]
-            local v = state.grid[r] and state.grid[r][c] or 0
-            local style = RUNE_STYLES[v]
-            if style then
-                btn:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], 1)
-                btn.label:SetText(style.sym)
-            else
-                btn:SetBackdropColor(0.08, 0.09, 0.12, 1)
-                btn.label:SetText("")
-            end
-            if selected and selected[1] == r and selected[2] == c then
-                btn:SetBackdropBorderColor(1, 0.95, 0.35, 1)
-            else
-                btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
-            end
+            local isSel = (selected and selected[1] == r and selected[2] == c)
+            StyleOrbButton(cells[r][c], state.grid[r] and state.grid[r][c], isSel)
         end
     end
 
@@ -177,53 +247,364 @@ local function Render()
     end
 end
 
-local function ApplyGravityAndRefill()
-    for c = 1, SIZE do
-        local writeR = SIZE
-        for r = SIZE, 1, -1 do
-            if state.grid[r][c] ~= 0 then
-                state.grid[writeR][c] = state.grid[r][c]
-                if writeR ~= r then
-                    state.grid[r][c] = 0
-                end
-                writeR = writeR - 1
+local function HideAnimTiles()
+    for i = 1, #animTiles do
+        animTiles[i]:Hide()
+    end
+end
+
+local StartPopAnim, StartFallAnim
+
+-- Expand cleared cells by triggering any powerups caught in the clear
+local function ExpandPowerups(clearMap)
+    local queue = {}
+    local triggered = {}
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            if clearMap[r][c] and state.grid[r][c] and state.grid[r][c].power then
+                table.insert(queue, { r, c })
             end
         end
-        for r = writeR, 1, -1 do
-            state.grid[r][c] = math.random(1, NUM_COLORS)
+    end
+
+    local head = 1
+    while head <= #queue do
+        local pos = queue[head]
+        head = head + 1
+        local r, c = pos[1], pos[2]
+        local key = r .. "," .. c
+        if not triggered[key] then
+            triggered[key] = true
+            local orb = state.grid[r][c]
+            if orb and orb.power then
+                local function Mark(mr, mc)
+                    if mr >= 1 and mr <= SIZE and mc >= 1 and mc <= SIZE then
+                        if not clearMap[mr][mc] then
+                            clearMap[mr][mc] = true
+                            if state.grid[mr][mc] and state.grid[mr][mc].power then
+                                table.insert(queue, { mr, mc })
+                            end
+                        end
+                    end
+                end
+
+                if orb.power == "ROW" then
+                    for cc = 1, SIZE do Mark(r, cc) end
+                elseif orb.power == "COL" then
+                    for rr = 1, SIZE do Mark(rr, c) end
+                elseif orb.power == "BOMB" then
+                    for dr = -1, 1 do
+                        for dc = -1, 1 do
+                            Mark(r + dr, c + dc)
+                        end
+                    end
+                elseif orb.power == "COLOR" then
+                    local targetColor = math.random(1, NUM_COLORS)
+                    for rr = 1, SIZE do
+                        for cc = 1, SIZE do
+                            if state.grid[rr][cc] and state.grid[rr][cc].color == targetColor then
+                                Mark(rr, cc)
+                            end
+                        end
+                    end
+                end
+            end
         end
     end
 end
 
-local function ResolveStep()
-    local cnt, matched = FindMatches(state.grid)
+local function PickSpawnCell(groupCells)
+    if lastSwap then
+        for _, pt in ipairs(groupCells) do
+            if (pt[1] == lastSwap[1] and pt[2] == lastSwap[2]) or (pt[1] == lastSwap[3] and pt[2] == lastSwap[4]) then
+                return pt[1], pt[2]
+            end
+        end
+    end
+    local mid = groupCells[math.ceil(#groupCells / 2)]
+    return mid[1], mid[2]
+end
+
+local function ProcessMatchesOrFinish()
+    local cnt, matched, hGroups, vGroups = FindMatchGroups(state.grid)
     if cnt == 0 then
-        cascading = false
+        anim = nil
         combo = 0
+        lastSwap = nil
         if not HasValidMove(state.grid) then
             state.grid = GenerateBoard()
         end
+        HideAnimTiles()
         Render()
         return
     end
 
     combo = combo + 1
-    state.score = state.score + cnt * 10 * combo
+    local clearMap = {}
     for r = 1, SIZE do
+        clearMap[r] = {}
         for c = 1, SIZE do
             if matched[r][c] then
-                state.grid[r][c] = 0
+                clearMap[r][c] = true
             end
         end
     end
-    ApplyGravityAndRefill()
+
+    -- Determine powerups to spawn
+    local spawns = {} -- { {r, c, orb}, ... }
+    local usedSpawn = {}
+
+    -- L/T intersections (matched >= 2 times) -> BOMB
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            if matched[r][c] and matched[r][c] >= 2 and state.grid[r][c] then
+                local col = state.grid[r][c].color
+                table.insert(spawns, { r, c, MakeOrb(col, "BOMB") })
+                usedSpawn[r .. "," .. c] = true
+            end
+        end
+    end
+
+    for _, grp in ipairs(hGroups) do
+        if grp.len >= 5 then
+            local sr, sc = PickSpawnCell(grp.cells)
+            if not usedSpawn[sr .. "," .. sc] then
+                table.insert(spawns, { sr, sc, MakeOrb(0, "COLOR") })
+                usedSpawn[sr .. "," .. sc] = true
+            end
+        elseif grp.len == 4 then
+            local sr, sc = PickSpawnCell(grp.cells)
+            if not usedSpawn[sr .. "," .. sc] then
+                table.insert(spawns, { sr, sc, MakeOrb(grp.color, "COL") })
+                usedSpawn[sr .. "," .. sc] = true
+            end
+        end
+    end
+
+    for _, grp in ipairs(vGroups) do
+        if grp.len >= 5 then
+            local sr, sc = PickSpawnCell(grp.cells)
+            if not usedSpawn[sr .. "," .. sc] then
+                table.insert(spawns, { sr, sc, MakeOrb(0, "COLOR") })
+                usedSpawn[sr .. "," .. sc] = true
+            end
+        elseif grp.len == 4 then
+            local sr, sc = PickSpawnCell(grp.cells)
+            if not usedSpawn[sr .. "," .. sc] then
+                table.insert(spawns, { sr, sc, MakeOrb(grp.color, "ROW") })
+                usedSpawn[sr .. "," .. sc] = true
+            end
+        end
+    end
+
+    lastSwap = nil
+    StartPopAnim(clearMap, spawns)
+end
+
+StartPopAnim = function(clearMap, spawns)
+    ExpandPowerups(clearMap)
+
+    local clearedCount = 0
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            if clearMap[r][c] then
+                clearedCount = clearedCount + 1
+            end
+        end
+    end
+    state.score = state.score + clearedCount * 10 * math.max(1, combo)
     Render()
-    cascadeTimer = 0
-    cascading = true
+
+    if not game.frame or not game.frame:IsShown() then
+        for r = 1, SIZE do
+            for c = 1, SIZE do
+                if clearMap[r][c] then state.grid[r][c] = nil end
+            end
+        end
+        if spawns then
+            for _, sp in ipairs(spawns) do state.grid[sp[1]][sp[2]] = sp[3] end
+        end
+        StartFallAnim()
+        return
+    end
+
+    local popList = {}
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            if clearMap[r][c] and state.grid[r][c] then
+                table.insert(popList, { r = r, c = c, orb = state.grid[r][c] })
+            end
+        end
+    end
+
+    anim = {
+        mode = "POP",
+        elapsed = 0,
+        duration = 0.14,
+        clearMap = clearMap,
+        spawns = spawns or {},
+        popList = popList,
+    }
+end
+
+StartFallAnim = function()
+    local fallList = {}
+    for c = 1, SIZE do
+        local writeR = SIZE
+        for r = SIZE, 1, -1 do
+            if state.grid[r][c] then
+                local orb = state.grid[r][c]
+                state.grid[writeR][c] = orb
+                if writeR ~= r then
+                    state.grid[r][c] = nil
+                end
+                table.insert(fallList, { fromR = r, toR = writeR, c = c, orb = orb })
+                writeR = writeR - 1
+            end
+        end
+        local spawnOffset = 1
+        for r = writeR, 1, -1 do
+            local orb = MakeOrb(math.random(1, NUM_COLORS), nil)
+            state.grid[r][c] = orb
+            table.insert(fallList, { fromR = 1 - spawnOffset, toR = r, c = c, orb = orb })
+            spawnOffset = spawnOffset + 1
+        end
+    end
+
+    if not game.frame or not game.frame:IsShown() then
+        ProcessMatchesOrFinish()
+        return
+    end
+
+    -- Hide background cells during fall; draw moving tiles in animTiles
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            StyleOrbButton(cells[r][c], nil, false)
+        end
+    end
+    HideAnimTiles()
+    local items = {}
+    for i, fItem in ipairs(fallList) do
+        local at = animTiles[i]
+        if at then
+            local sx, sy = CellPos(fItem.fromR, fItem.c)
+            local ex, ey = CellPos(fItem.toR, fItem.c)
+            StyleOrbButton(at, fItem.orb, false)
+            at:ClearAllPoints()
+            at:SetPoint("TOPLEFT", ui.board, "TOPLEFT", sx, sy)
+            at:Show()
+            items[i] = { frame = at, sx = sx, sy = sy, ex = ex, ey = ey }
+        end
+    end
+
+    anim = {
+        mode = "FALL",
+        elapsed = 0,
+        duration = 0.18,
+        items = items,
+    }
+end
+
+local function FinishAnim()
+    if not anim then
+        return
+    end
+    local cur = anim
+    anim = nil
+    HideAnimTiles()
+
+    if cur.mode == "SWAP" then
+        if cur.revert then
+            state.grid[cur.r1][cur.c1], state.grid[cur.r2][cur.c2] = state.grid[cur.r2][cur.c2], state.grid[cur.r1][cur.c1]
+            Render()
+        elseif cur.specialClear then
+            combo = 1
+            StartPopAnim(cur.specialClear, nil)
+        else
+            ProcessMatchesOrFinish()
+        end
+    elseif cur.mode == "POP" then
+        for r = 1, SIZE do
+            for c = 1, SIZE do
+                if cur.clearMap[r][c] then
+                    state.grid[r][c] = nil
+                end
+            end
+        end
+        for _, sp in ipairs(cur.spawns) do
+            state.grid[sp[1]][sp[2]] = sp[3]
+        end
+        StartFallAnim()
+    elseif cur.mode == "FALL" then
+        ProcessMatchesOrFinish()
+    end
+end
+
+local function TrySwap(r1, c1, r2, c2)
+    local o1 = state.grid[r1][c1]
+    local o2 = state.grid[r2][c2]
+    if not o1 or not o2 then return end
+
+    state.grid[r1][c1], state.grid[r2][c2] = o2, o1
+    lastSwap = { r1, c1, r2, c2 }
+
+    local specialClear = nil
+    if o1.power == "COLOR" and o2.power == "COLOR" then
+        specialClear = {}
+        for r = 1, SIZE do
+            specialClear[r] = {}
+            for c = 1, SIZE do specialClear[r][c] = true end
+        end
+    elseif o1.power == "COLOR" or o2.power == "COLOR" then
+        local targetColor = (o1.power == "COLOR") and o2.color or o1.color
+        specialClear = {}
+        for r = 1, SIZE do
+            specialClear[r] = {}
+            for c = 1, SIZE do
+                if (r == r1 and c == c1) or (r == r2 and c == c2) or (state.grid[r][c] and state.grid[r][c].color == targetColor) then
+                    specialClear[r][c] = true
+                end
+            end
+        end
+    elseif o1.power and o2.power then
+        specialClear = {}
+        for r = 1, SIZE do specialClear[r] = {} end
+        specialClear[r1][c1] = true
+        specialClear[r2][c2] = true
+    end
+
+    local isValid = (specialClear ~= nil) or (FindMatchGroups(state.grid) > 0)
+
+    -- Animate swap
+    StyleOrbButton(cells[r1][c1], nil, false)
+    StyleOrbButton(cells[r2][c2], nil, false)
+    HideAnimTiles()
+
+    local x1, y1 = CellPos(r1, c1)
+    local x2, y2 = CellPos(r2, c2)
+    StyleOrbButton(animTiles[1], o1, false)
+    animTiles[1]:ClearAllPoints()
+    animTiles[1]:SetPoint("TOPLEFT", ui.board, "TOPLEFT", x1, y1)
+    animTiles[1]:Show()
+
+    StyleOrbButton(animTiles[2], o2, false)
+    animTiles[2]:ClearAllPoints()
+    animTiles[2]:SetPoint("TOPLEFT", ui.board, "TOPLEFT", x2, y2)
+    animTiles[2]:Show()
+
+    anim = {
+        mode = "SWAP",
+        elapsed = 0,
+        duration = 0.13,
+        r1 = r1, c1 = c1, r2 = r2, c2 = c2,
+        x1 = x1, y1 = y1, x2 = x2, y2 = y2,
+        revert = not isValid,
+        specialClear = specialClear,
+    }
 end
 
 local function OnCellClick(r, c)
-    if cascading then
+    if anim then
         return
     end
     if not selected then
@@ -245,19 +626,9 @@ local function OnCellClick(r, c)
         return
     end
 
-    -- Swap
-    state.grid[sr][sc], state.grid[r][c] = state.grid[r][c], state.grid[sr][sc]
-    local cnt = FindMatches(state.grid)
-    if cnt > 0 then
-        selected = nil
-        combo = 0
-        ResolveStep()
-    else
-        -- Swap back if no match
-        state.grid[sr][sc], state.grid[r][c] = state.grid[r][c], state.grid[sr][sc]
-        selected = nil
-        Render()
-    end
+    selected = nil
+    combo = 0
+    TrySwap(sr, sc, r, c)
 end
 
 function game:Create(parent)
@@ -278,6 +649,8 @@ function game:Create(parent)
     })
     board:SetBackdropColor(0.05, 0.06, 0.09, 1)
     board:SetBackdropBorderColor(0.32, 0.35, 0.44, 1)
+    board:SetClipsChildren(true)
+    ui.board = board
 
     for r = 1, SIZE do
         cells[r] = {}
@@ -292,11 +665,29 @@ function game:Create(parent)
         end
     end
 
+    for i = 1, SIZE * SIZE do
+        local at = CreateFrame("Frame", nil, board, "BackdropTemplate")
+        at:SetSize(CELL, CELL)
+        at:SetFrameLevel(board:GetFrameLevel() + 3)
+        at:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        local lbl = at:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        lbl:SetPoint("CENTER")
+        at.label = lbl
+        at:Hide()
+        animTiles[i] = at
+    end
+
     local nextBtn = TG:CreateFlatButton(f, 110, 24, "Next Level >", { 0.18, 0.34, 0.46 })
     nextBtn:SetPoint("TOP", board, "BOTTOM", 0, -10)
     nextBtn:SetScript("OnClick", function()
+        anim = nil
+        HideAnimTiles()
         selected = nil
-        cascading = false
+        combo = 0
         state.level = state.level + 1
         state.grid = GenerateBoard()
         Render()
@@ -304,25 +695,65 @@ function game:Create(parent)
 
     local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 6)
-    tip:SetText("Click two adjacent orbs to swap and match 3+ of the same color.")
+    tip:SetText("Swap adjacent orbs. Match 4 = Line Blaster, 5 or L/T = Bomb!")
 
     f:SetScript("OnUpdate", function(_, elapsed)
-        if not cascading then
+        if not anim then
             return
         end
-        cascadeTimer = cascadeTimer + elapsed
-        if cascadeTimer >= 0.18 then
-            cascadeTimer = 0
-            ResolveStep()
+        anim.elapsed = anim.elapsed + elapsed
+        local t = anim.elapsed / anim.duration
+        if t >= 1 then
+            FinishAnim()
+            return
+        end
+        local ease = 1 - (1 - t) * (1 - t)
+
+        if anim.mode == "SWAP" then
+            local ax = anim.x1 + (anim.x2 - anim.x1) * ease
+            local ay = anim.y1 + (anim.y2 - anim.y1) * ease
+            local bx = anim.x2 + (anim.x1 - anim.x2) * ease
+            local by = anim.y2 + (anim.y1 - anim.y2) * ease
+            animTiles[1]:ClearAllPoints()
+            animTiles[1]:SetPoint("TOPLEFT", board, "TOPLEFT", ax, ay)
+            animTiles[2]:ClearAllPoints()
+            animTiles[2]:SetPoint("TOPLEFT", board, "TOPLEFT", bx, by)
+        elseif anim.mode == "POP" then
+            local alpha = 1 - ease
+            local sz = math.max(8, CELL * (1 - ease * 0.45))
+            for _, p in ipairs(anim.popList) do
+                local btn = cells[p.r][p.c]
+                btn:SetAlpha(alpha)
+                btn:SetSize(sz, sz)
+            end
+        elseif anim.mode == "FALL" then
+            for i = 1, #anim.items do
+                local item = anim.items[i]
+                local x = item.sx + (item.ex - item.sx) * ease
+                local y = item.sy + (item.ey - item.sy) * ease
+                item.frame:ClearAllPoints()
+                item.frame:SetPoint("TOPLEFT", board, "TOPLEFT", x, y)
+            end
         end
     end)
 
     return f
 end
 
+function game:Refresh()
+    Render()
+end
+
+function game:OnHide()
+    while anim do
+        FinishAnim()
+    end
+end
+
 function game:Reset()
+    anim = nil
+    HideAnimTiles()
     selected = nil
-    cascading = false
     combo = 0
     state.score = 0
     state.level = 1
@@ -331,11 +762,13 @@ function game:Reset()
 end
 
 function game:LoadState(saved)
+    anim = nil
+    HideAnimTiles()
     selected = nil
-    cascading = false
     combo = 0
     if saved and saved.grid then
         state.grid = saved.grid
+        NormalizeGrid(state.grid)
         state.score = saved.score or 0
         state.level = saved.level or 1
         Render()
@@ -345,6 +778,9 @@ function game:LoadState(saved)
 end
 
 function game:SaveState()
+    while anim do
+        FinishAnim()
+    end
     return {
         inProgress = true,
         grid = TG.DeepCopy(state.grid),
