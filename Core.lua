@@ -183,6 +183,7 @@ function TG:BuildMainFrame()
     end
 
     local f = CreateFrame("Frame", "TaxiGamesMainFrame", UIParent, "BackdropTemplate")
+    f:Hide()
     f:SetSize(MAIN_WIDTH, MAIN_HEIGHT)
     f:SetFrameStrata("DIALOG")
     f:SetAlpha(0.90)
