@@ -392,13 +392,24 @@ function TG:BuildMainFrame()
     end
     f.statsRows = statsRows
 
-    -- Bottom hint bar
-    local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
-    hintText:SetTextColor(0.88, 0.82, 0.68)
+    -- Bottom hint bar (live keyboard indicator)
+    local hintBar = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    hintBar:SetSize(MAIN_WIDTH - 28, 22)
+    hintBar:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
+    hintBar:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    hintBar:SetBackdropColor(0.08, 0.07, 0.06, 0.80)
+    hintBar:SetBackdropBorderColor(0.75, 0.62, 0.28, 0.75)
+
+    local hintText = hintBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hintText:SetPoint("CENTER", hintBar, "CENTER", 0, 0)
     hintText:SetShadowOffset(1, -1)
     hintText:SetShadowColor(0, 0, 0, 1)
-    hintText:SetText("Progress saves automatically. Hover window for keyboard controls.")
+    hintText:SetText("|cffffcc33Hover window to enable keyboard controls|r  |cffbbbbbb(Auto-saves)|r")
+    f.hintBar = hintBar
     f.hintText = hintText
 
     -- Games Library overlay
@@ -440,8 +451,12 @@ function TG:BuildMainFrame()
         local over = self:IsMouseOver()
         if over and not self:IsKeyboardEnabled() then
             self:EnableKeyboard(true)
+            f.hintText:SetText("|cff55ee77Keyboard Controls Active|r  |cffbbbbbb(Progress saves automatically)|r")
+            f.hintBar:SetBackdropBorderColor(0.32, 0.85, 0.45, 0.85)
         elseif not over and self:IsKeyboardEnabled() then
             self:EnableKeyboard(false)
+            f.hintText:SetText("|cffffcc33Hover window to enable keyboard controls|r  |cffbbbbbb(Auto-saves)|r")
+            f.hintBar:SetBackdropBorderColor(0.75, 0.62, 0.28, 0.75)
             if not InCombatLockdown() then
                 self:SetPropagateKeyboardInput(true)
             end
