@@ -64,6 +64,14 @@ function TG:CreateFlatButton(parent, width, height, text, bgColor)
     return btn
 end
 
+-- WoW Classic red-and-gold UIPanelButton helper
+function TG:CreateClassicButton(parent, width, height, text)
+    local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    btn:SetSize(width, height)
+    btn:SetText(text or "")
+    return btn
+end
+
 function TG:InitDB()
     TaxiGamesDB = TaxiGamesDB or {}
     TaxiGamesDB.games = TaxiGamesDB.games or {}
@@ -203,12 +211,11 @@ function TG:BuildMainFrame()
     end)
 
     f:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-        tile = true, tileSize = 32, edgeSize = 24,
-        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+        tile = true, tileSize = 32, edgeSize = 32,
+        insets = { left = 8, right = 8, top = 8, bottom = 8 },
     })
-    f:SetBackdropColor(0.07, 0.08, 0.11, 0.96)
 
     if TaxiGamesDB and TaxiGamesDB.point then
         local p = TaxiGamesDB.point
@@ -217,37 +224,46 @@ function TG:BuildMainFrame()
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     end
 
-    -- Title bar
-    local titleBg = f:CreateTexture(nil, "ARTWORK")
-    titleBg:SetColorTexture(0.12, 0.14, 0.20, 0.95)
-    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
-    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
-    titleBg:SetHeight(34)
+    -- Classic WoW top header ribbon
+    local headerTex = f:CreateTexture(nil, "ARTWORK")
+    headerTex:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
+    headerTex:SetSize(256, 64)
+    headerTex:SetPoint("TOP", f, "TOP", 0, 12)
 
-    local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    titleText:SetPoint("LEFT", titleBg, "LEFT", 10, 0)
-    titleText:SetText("TaxiGames")
-    f.titleText = titleText
+    local headerTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    headerTitle:SetPoint("TOP", headerTex, "TOP", 0, -14)
+    headerTitle:SetText("TaxiGames")
 
-    -- Close button
-    local closeBtn = self:CreateFlatButton(f, 24, 24, "X", { 0.45, 0.14, 0.14 })
-    closeBtn:SetPoint("RIGHT", titleBg, "RIGHT", -6, 0)
+    -- Classic Close button
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
     closeBtn:SetScript("OnClick", function()
         TG.dismissedThisFlight = true
         TG:SaveCurrentGame()
         f:Hide()
     end)
 
+    -- Title bar (active game name + action buttons)
+    local titleBg = CreateFrame("Frame", nil, f)
+    titleBg:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -24)
+    titleBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -32, -24)
+    titleBg:SetHeight(28)
+
+    local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    titleText:SetPoint("LEFT", titleBg, "LEFT", 6, 0)
+    titleText:SetText("TaxiGames")
+    f.titleText = titleText
+
     -- Next Game button (with arrow)
-    local nextBtn = self:CreateFlatButton(f, 88, 24, "Next Game >", { 0.18, 0.28, 0.42 })
-    nextBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+    local nextBtn = self:CreateClassicButton(f, 96, 22, "Next Game >")
+    nextBtn:SetPoint("RIGHT", titleBg, "RIGHT", -2, 0)
     nextBtn:SetScript("OnClick", function()
         TG:SwitchToRandomGame(true)
     end)
     f.nextBtn = nextBtn
 
     -- Games Library button
-    local libBtn = self:CreateFlatButton(f, 92, 24, "Games Library", { 0.22, 0.24, 0.32 })
+    local libBtn = self:CreateClassicButton(f, 102, 22, "Games Library")
     libBtn:SetPoint("RIGHT", nextBtn, "LEFT", -6, 0)
     libBtn:SetScript("OnClick", function()
         TG:ToggleLibrary()
@@ -257,16 +273,16 @@ function TG:BuildMainFrame()
     -- Sub-header bar (Status + Reset button)
     local subBar = CreateFrame("Frame", nil, f)
     subBar:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 0, -4)
-    subBar:SetPoint("TOPRIGHT", titleBg, "BOTTOMRIGHT", 0, -4)
+    subBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -56)
     subBar:SetHeight(24)
 
     local statusText = subBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    statusText:SetPoint("LEFT", subBar, "LEFT", 8, 0)
+    statusText:SetPoint("LEFT", subBar, "LEFT", 6, 0)
     statusText:SetJustifyH("LEFT")
     statusText:SetText("")
     f.statusText = statusText
 
-    local resetBtn = self:CreateFlatButton(subBar, 74, 20, "New Game", { 0.24, 0.22, 0.16 })
+    local resetBtn = self:CreateClassicButton(subBar, 82, 22, "New Game")
     resetBtn:SetPoint("RIGHT", subBar, "RIGHT", -4, 0)
     resetBtn:SetScript("OnClick", function()
         if TG.activeGame and TG.activeGame.Reset then
@@ -279,27 +295,27 @@ function TG:BuildMainFrame()
     -- Content container for games (left)
     local content = CreateFrame("Frame", nil, f, "BackdropTemplate")
     content:SetSize(CONTENT_WIDTH, CONTENT_HEIGHT)
-    content:SetPoint("TOPLEFT", subBar, "BOTTOMLEFT", 6, -6)
+    content:SetPoint("TOPLEFT", subBar, "BOTTOMLEFT", 2, -6)
     content:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    content:SetBackdropColor(0.04, 0.05, 0.07, 0.95)
-    content:SetBackdropBorderColor(0.25, 0.28, 0.36, 0.9)
+    content:SetBackdropBorderColor(0.80, 0.68, 0.35, 0.9)
     f.content = content
 
     -- Stats panel (right of game area)
     local statsPanel = CreateFrame("Frame", nil, f, "BackdropTemplate")
     statsPanel:SetSize(STATS_WIDTH, CONTENT_HEIGHT)
-    statsPanel:SetPoint("TOPLEFT", content, "TOPRIGHT", 8, 0)
+    statsPanel:SetPoint("TOPLEFT", content, "TOPRIGHT", 6, 0)
     statsPanel:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    statsPanel:SetBackdropColor(0.06, 0.07, 0.10, 0.95)
-    statsPanel:SetBackdropBorderColor(0.25, 0.28, 0.36, 0.9)
+    statsPanel:SetBackdropBorderColor(0.80, 0.68, 0.35, 0.9)
     f.statsPanel = statsPanel
 
     local statsHeader = statsPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -308,11 +324,11 @@ function TG:BuildMainFrame()
 
     local statsGameTitle = statsPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     statsGameTitle:SetPoint("TOP", statsHeader, "BOTTOM", 0, -4)
-    statsGameTitle:SetTextColor(0.65, 0.78, 0.95)
+    statsGameTitle:SetTextColor(1.0, 0.90, 0.65)
     f.statsGameTitle = statsGameTitle
 
     local divider = statsPanel:CreateTexture(nil, "ARTWORK")
-    divider:SetColorTexture(0.28, 0.32, 0.42, 0.8)
+    divider:SetColorTexture(0.75, 0.62, 0.30, 0.6)
     divider:SetHeight(1)
     divider:SetPoint("TOPLEFT", statsPanel, "TOPLEFT", 10, -48)
     divider:SetPoint("TOPRIGHT", statsPanel, "TOPRIGHT", -10, -48)
@@ -325,10 +341,10 @@ function TG:BuildMainFrame()
 
         local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
-        lbl:SetTextColor(0.68, 0.72, 0.80)
 
         local val = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         val:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
+        val:SetTextColor(1.0, 0.96, 0.85)
 
         row.label = lbl
         row.value = val
@@ -339,7 +355,7 @@ function TG:BuildMainFrame()
 
     -- Bottom hint bar
     local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
+    hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
     hintText:SetText("Progress saves automatically. Hover window for keyboard controls.")
     f.hintText = hintText
 
@@ -348,12 +364,12 @@ function TG:BuildMainFrame()
     libPanel:SetAllPoints(content)
     libPanel:SetFrameLevel(content:GetFrameLevel() + 20)
     libPanel:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    libPanel:SetBackdropColor(0.06, 0.07, 0.10, 0.98)
-    libPanel:SetBackdropBorderColor(0.45, 0.50, 0.65, 1)
+    libPanel:SetBackdropBorderColor(0.85, 0.72, 0.38, 1)
     libPanel:Hide()
 
     local libTitle = libPanel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -364,7 +380,7 @@ function TG:BuildMainFrame()
     libSub:SetPoint("TOP", libTitle, "BOTTOM", 0, -4)
     libSub:SetText("Choose a minigame to play (saved progress is kept per game)")
 
-    local libClose = self:CreateFlatButton(libPanel, 76, 22, "Back", { 0.25, 0.25, 0.32 })
+    local libClose = self:CreateClassicButton(libPanel, 82, 22, "Back")
     libClose:SetPoint("BOTTOM", libPanel, "BOTTOM", 0, 12)
     libClose:SetScript("OnClick", function()
         libPanel:Hide()
@@ -443,11 +459,10 @@ end
 
 function TG:ShowReopenButton()
     if not self.reopenButton then
-        local btn = self:CreateFlatButton(UIParent, 136, 30, "Reopen Games", { 0.14, 0.22, 0.36 })
+        local btn = self:CreateClassicButton(UIParent, 140, 28, "Reopen Games")
         btn:SetFrameStrata("DIALOG")
         btn:SetAlpha(0.90)
         btn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        btn.label:SetFontObject("GameFontNormal")
         btn:SetScript("OnClick", function(self)
             self:Hide()
             TG.dismissedThisFlight = false
