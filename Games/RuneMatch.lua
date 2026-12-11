@@ -13,6 +13,13 @@ local RUNE_STYLES = {
     [5] = { bg = { 0.92, 0.76, 0.20 }, sym = "^" }, -- Topaz
 }
 
+local POWER_ICONS = {
+    ROW   = "Interface\\AddOns\\TaxiGames\\assets\\rocket_horizontal.png",
+    COL   = "Interface\\AddOns\\TaxiGames\\assets\\rocket_vertical.png",
+    BOMB  = "Interface\\AddOns\\TaxiGames\\assets\\bomb.png",
+    COLOR = "Interface\\AddOns\\TaxiGames\\assets\\candy.png",
+}
+
 local game = {
     id = "rune_match",
     name = "Runelocked Match",
@@ -57,6 +64,7 @@ local function StyleOrbButton(btn, orb, isSelected)
         btn:SetBackdropColor(0.08, 0.09, 0.12, 1)
         btn:SetBackdropBorderColor(0.20, 0.22, 0.28, 0.8)
         btn.label:SetText("")
+        if btn.powerIcon then btn.powerIcon:Hide() end
         btn:SetAlpha(1)
         btn:SetSize(CELL, CELL)
         return
@@ -64,32 +72,36 @@ local function StyleOrbButton(btn, orb, isSelected)
 
     local cb = TG:IsColorblind()
     local text = ""
+    local iconPath = orb.power and POWER_ICONS[orb.power]
 
     if orb.power == "COLOR" then
         btn:SetBackdropColor(0.22, 0.16, 0.34, 1)
         btn:SetBackdropBorderColor(1.0, 0.88, 0.30, 1)
-        text = "*"
         btn.label:SetTextColor(1.0, 0.92, 0.45)
     else
         local style = RUNE_STYLES[orb.color] or RUNE_STYLES[1]
         btn:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], 1)
         btn.label:SetTextColor(1, 1, 1)
 
-        if orb.power == "ROW" then
+        if orb.power == "ROW" or orb.power == "COL" then
             btn:SetBackdropBorderColor(0.95, 0.95, 1.0, 1)
-            text = "<>"
-        elseif orb.power == "COL" then
-            btn:SetBackdropBorderColor(0.95, 0.95, 1.0, 1)
-            text = "||"
         elseif orb.power == "BOMB" then
             btn:SetBackdropBorderColor(1.0, 0.65, 0.15, 1)
-            text = "@"
         elseif cb then
             btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
             text = style.sym
         else
             btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
-            text = ""
+        end
+    end
+
+    if btn.powerIcon then
+        if iconPath then
+            btn.powerIcon:SetTexture(iconPath)
+            btn.powerIcon:SetSize(CELL * 0.8, CELL * 0.8)
+            btn.powerIcon:Show()
+        else
+            btn.powerIcon:Hide()
         end
     end
 
@@ -658,6 +670,11 @@ function game:Create(parent)
             local btn = TG:CreateFlatButton(board, CELL, CELL, "")
             btn:SetPoint("TOPLEFT", board, "TOPLEFT", GAP + (c - 1) * (CELL + GAP), -GAP - (r - 1) * (CELL + GAP))
             btn.label:SetFontObject("GameFontNormalLarge")
+            local pIcon = btn:CreateTexture(nil, "OVERLAY")
+            pIcon:SetSize(CELL * 0.8, CELL * 0.8)
+            pIcon:SetPoint("CENTER")
+            pIcon:Hide()
+            btn.powerIcon = pIcon
             btn:SetScript("OnClick", function()
                 OnCellClick(r, c)
             end)
@@ -677,6 +694,11 @@ function game:Create(parent)
         local lbl = at:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         lbl:SetPoint("CENTER")
         at.label = lbl
+        local pIcon = at:CreateTexture(nil, "OVERLAY")
+        pIcon:SetSize(CELL * 0.8, CELL * 0.8)
+        pIcon:SetPoint("CENTER")
+        pIcon:Hide()
+        at.powerIcon = pIcon
         at:Hide()
         animTiles[i] = at
     end
@@ -725,6 +747,9 @@ function game:Create(parent)
                 local btn = cells[p.r][p.c]
                 btn:SetAlpha(alpha)
                 btn:SetSize(sz, sz)
+                if btn.powerIcon and btn.powerIcon:IsShown() then
+                    btn.powerIcon:SetSize(sz * 0.8, sz * 0.8)
+                end
             end
         elseif anim.mode == "FALL" then
             for i = 1, #anim.items do
