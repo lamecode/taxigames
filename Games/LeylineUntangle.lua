@@ -25,25 +25,36 @@ local nodeBtns = {}
 local edgeLines = {}
 local ui = {}
 local swapAnim = nil
-local SWAP_DURATION = 0.14
-
-local function GetNodeRenderCoords(nodeIdx, n)
-    if swapAnim then
-        local ease = 1 - (1 - swapAnim.t) * (1 - swapAnim.t)
-        if nodeIdx == swapAnim.a then
-            return swapAnim.ax1 + (swapAnim.ax2 - swapAnim.ax1) * ease,
-                   swapAnim.ay1 + (swapAnim.ay2 - swapAnim.ay1) * ease
-        elseif nodeIdx == swapAnim.b then
-            return swapAnim.bx1 + (swapAnim.bx2 - swapAnim.bx1) * ease,
-                   swapAnim.by1 + (swapAnim.by2 - swapAnim.by1) * ease
-        end
-    end
-    return SlotCoords(state.pos[nodeIdx], n)
-end
+local SWAP_DURATION = 0.22
+local pulseTime = 0
 
 local function SlotCoords(slot, n)
     local angle = (slot - 1) * (2 * math.pi / n) - (math.pi / 2)
     return math.cos(angle) * RADIUS, math.sin(angle) * RADIUS
+end
+
+local function GetNodeRenderCoords(nodeIdx, n)
+    if swapAnim then
+        local t = swapAnim.t
+        local ease = 1 - (1 - t) * (1 - t)
+        local arc = math.sin(t * math.pi) * 24
+        if nodeIdx == swapAnim.a then
+            local dx = swapAnim.ax2 - swapAnim.ax1
+            local dy = swapAnim.ay2 - swapAnim.ay1
+            local len = math.sqrt(dx * dx + dy * dy)
+            local nx, ny = (len > 0) and (-dy / len) or 0, (len > 0) and (dx / len) or 0
+            return swapAnim.ax1 + dx * ease + nx * arc,
+                   swapAnim.ay1 + dy * ease + ny * arc
+        elseif nodeIdx == swapAnim.b then
+            local dx = swapAnim.bx2 - swapAnim.bx1
+            local dy = swapAnim.by2 - swapAnim.by1
+            local len = math.sqrt(dx * dx + dy * dy)
+            local nx, ny = (len > 0) and (-dy / len) or 0, (len > 0) and (dx / len) or 0
+            return swapAnim.bx1 + dx * ease + nx * arc,
+                   swapAnim.by1 + dy * ease + ny * arc
+        end
+    end
+    return SlotCoords(state.pos[nodeIdx], n)
 end
 
 local function CCW(ax, ay, bx, by, cx, cy)
@@ -195,6 +206,7 @@ local function Render()
             local x, y = SlotCoords(state.pos[i], n)
             btn:ClearAllPoints()
             btn:SetPoint("CENTER", ui.board, "CENTER", x, y)
+            btn:SetSize(32, 32)
             btn.label:SetText(tostring(i))
             if selectedNode == i then
                 btn:SetBackdropColor(0.85, 0.65, 0.15, 1)
@@ -345,15 +357,29 @@ function game:Create(parent)
     tip:SetText("Click two nodes to swap them until no red lines cross.")
 
     f:SetScript("OnUpdate", function(_, elapsed)
-        if not swapAnim then
+        pulseTime = pulseTime + elapsed
+        if swapAnim then
+            swapAnim.elapsed = swapAnim.elapsed + elapsed
+            swapAnim.t = swapAnim.elapsed / SWAP_DURATION
+            if swapAnim.t >= 1 then
+                FinishSwapAnim()
+            else
+                RenderPositionsOnly()
+            end
             return
         end
-        swapAnim.elapsed = swapAnim.elapsed + elapsed
-        swapAnim.t = swapAnim.elapsed / SWAP_DURATION
-        if swapAnim.t >= 1 then
-            FinishSwapAnim()
-        else
-            RenderPositionsOnly()
+
+        if selectedNode and nodeBtns[selectedNode] and nodeBtns[selectedNode]:IsShown() then
+            local sz = 32 + 4 * (0.5 + 0.5 * math.sin(pulseTime * 7))
+            nodeBtns[selectedNode]:SetSize(sz, sz)
+        elseif state.won then
+            local p = 0.5 + 0.5 * math.sin(pulseTime * 5)
+            local sz = 32 + 3 * p
+            for i = 1, state.numNodes do
+                if nodeBtns[i] and nodeBtns[i]:IsShown() then
+                    nodeBtns[i]:SetSize(sz, sz)
+                end
+            end
         end
     end)
 

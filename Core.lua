@@ -7,7 +7,7 @@ TG.activeGame = nil -- currently loaded game definition
 TG.activeFrame = nil
 
 local MAIN_WIDTH = 584
-local MAIN_HEIGHT = 540
+local MAIN_HEIGHT = 562
 local CONTENT_WIDTH = 396
 local CONTENT_HEIGHT = 436
 local STATS_WIDTH = 156
@@ -217,6 +217,14 @@ function TG:BuildMainFrame()
         insets = { left = 8, right = 8, top = 8, bottom = 8 },
     })
 
+    -- Spellbook parchment background inside the classic border
+    local spellBg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    spellBg:SetTexture("Interface\\Spellbook\\Spellbook-Page-1")
+    spellBg:SetTexCoord(0.05, 0.90, 0.05, 0.90)
+    spellBg:SetVertexColor(0.55, 0.48, 0.40, 0.92)
+    spellBg:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -10)
+    spellBg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
+
     if TaxiGamesDB and TaxiGamesDB.point then
         local p = TaxiGamesDB.point
         f:SetPoint(p.point, UIParent, p.relPoint, p.x, p.y)
@@ -279,6 +287,8 @@ function TG:BuildMainFrame()
     local statusText = subBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     statusText:SetPoint("LEFT", subBar, "LEFT", 6, 0)
     statusText:SetJustifyH("LEFT")
+    statusText:SetShadowOffset(1, -1)
+    statusText:SetShadowColor(0, 0, 0, 1)
     statusText:SetText("")
     f.statusText = statusText
 
@@ -354,8 +364,11 @@ function TG:BuildMainFrame()
     f.statsRows = statsRows
 
     -- Bottom hint bar
-    local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
+    local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hintText:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
+    hintText:SetTextColor(0.88, 0.82, 0.68)
+    hintText:SetShadowOffset(1, -1)
+    hintText:SetShadowColor(0, 0, 0, 1)
     hintText:SetText("Progress saves automatically. Hover window for keyboard controls.")
     f.hintText = hintText
 
