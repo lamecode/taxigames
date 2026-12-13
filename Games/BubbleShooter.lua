@@ -7,6 +7,8 @@ local ARENA_W = 340
 local ARENA_H = 360
 local NUM_COLORS = 5
 
+local BALL_TEX = "Interface\\AddOns\\TaxiGames\\assets\\bubble_ball.png"
+
 local BUBBLE_COLORS = {
     [1] = { 0.92, 0.28, 0.28 },
     [2] = { 0.28, 0.62, 0.96 },
@@ -135,7 +137,7 @@ local function Render()
             local v = state.grid[r] and state.grid[r][c] or 0
             if v > 0 then
                 local col = BUBBLE_COLORS[v]
-                bf:SetBackdropColor(col[1], col[2], col[3], 1)
+                bf:SetVertexColor(col[1], col[2], col[3], 1)
                 bf:Show()
             else
                 bf:Hide()
@@ -144,13 +146,13 @@ local function Render()
     end
 
     local cc = BUBBLE_COLORS[state.curColor]
-    ui.cannonOrb:SetBackdropColor(cc[1], cc[2], cc[3], 1)
+    ui.cannonOrb:SetVertexColor(cc[1], cc[2], cc[3], 1)
     local nc = BUBBLE_COLORS[state.nextColor]
-    ui.nextOrb:SetBackdropColor(nc[1], nc[2], nc[3], 1)
+    ui.nextOrb:SetVertexColor(nc[1], nc[2], nc[3], 1)
 
     if shot then
         local sc = BUBBLE_COLORS[shot.color]
-        ui.shotOrb:SetBackdropColor(sc[1], sc[2], sc[3], 1)
+        ui.shotOrb:SetVertexColor(sc[1], sc[2], sc[3], 1)
         ui.shotOrb:ClearAllPoints()
         ui.shotOrb:SetPoint("CENTER", ui.arena, "TOPLEFT", shot.x, -shot.y)
         ui.shotOrb:Show()
@@ -241,10 +243,9 @@ function game:Create(parent)
     for r = 1, ROWS do
         cells[r] = {}
         for c = 1, COLS do
-            local bf = CreateFrame("Frame", nil, arena, "BackdropTemplate")
-            bf:SetSize(BUBBLE_SZ - 2, BUBBLE_SZ - 2)
-            bf:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-            bf:SetBackdropBorderColor(1, 1, 1, 0.35)
+            local bf = arena:CreateTexture(nil, "ARTWORK")
+            bf:SetSize(BUBBLE_SZ - 1, BUBBLE_SZ - 1)
+            bf:SetTexture(BALL_TEX)
             local x, y = CellCoords(r, c)
             bf:SetPoint("CENTER", arena, "TOPLEFT", x, -y)
             bf:Hide()
@@ -260,30 +261,28 @@ function game:Create(parent)
     local cannonY = ARENA_H - 20
     local cannonX = ARENA_W / 2
 
-    local cannonOrb = CreateFrame("Frame", nil, arena, "BackdropTemplate")
-    cannonOrb:SetSize(BUBBLE_SZ - 2, BUBBLE_SZ - 2)
-    cannonOrb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    cannonOrb:SetBackdropBorderColor(1, 1, 1, 0.8)
+    local cannonOrb = arena:CreateTexture(nil, "OVERLAY")
+    cannonOrb:SetSize(BUBBLE_SZ - 1, BUBBLE_SZ - 1)
+    cannonOrb:SetTexture(BALL_TEX)
     cannonOrb:SetPoint("CENTER", arena, "TOPLEFT", cannonX, -cannonY)
     ui.cannonOrb = cannonOrb
 
-    local nextOrb = CreateFrame("Frame", nil, arena, "BackdropTemplate")
-    nextOrb:SetSize(20, 20)
-    nextOrb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    nextOrb:SetBackdropBorderColor(1, 1, 1, 0.6)
+    local nextOrb = arena:CreateTexture(nil, "OVERLAY")
+    nextOrb:SetSize(22, 22)
+    nextOrb:SetTexture(BALL_TEX)
     nextOrb:SetPoint("BOTTOMLEFT", arena, "BOTTOMLEFT", 12, 10)
     ui.nextOrb = nextOrb
 
-    local shotOrb = CreateFrame("Frame", nil, arena, "BackdropTemplate")
-    shotOrb:SetSize(BUBBLE_SZ - 2, BUBBLE_SZ - 2)
-    shotOrb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    shotOrb:SetBackdropBorderColor(1, 1, 1, 0.9)
+    local shotOrb = arena:CreateTexture(nil, "OVERLAY")
+    shotOrb:SetSize(BUBBLE_SZ - 1, BUBBLE_SZ - 1)
+    shotOrb:SetTexture(BALL_TEX)
     shotOrb:Hide()
     ui.shotOrb = shotOrb
 
     local popFrames = {}
     for i = 1, 16 do
         local pf = arena:CreateTexture(nil, "OVERLAY")
+        pf:SetTexture(BALL_TEX)
         pf:Hide()
         popFrames[i] = pf
     end
@@ -355,7 +354,7 @@ function game:Create(parent)
                 pf:SetSize(sz, sz)
                 pf:ClearAllPoints()
                 pf:SetPoint("CENTER", arena, "TOPLEFT", p.x, -p.y)
-                pf:SetColorTexture(p.col[1], p.col[2], p.col[3], 1 - k)
+                pf:SetVertexColor(p.col[1], p.col[2], p.col[3], 1 - k)
                 pf:Show()
             else
                 pf:Hide()
