@@ -131,8 +131,9 @@ local function EvaluateWolves()
     local conflicts = {}
     for r = 1, SIZE do
         for c = 1, SIZE do
-            if state.marks[r][c] == 2 then
-                table.insert(wolves, { r = r, c = c, reg = state.regions[r][c] })
+            if state.marks[r] and state.marks[r][c] == 2 then
+                local reg = state.regions[r] and state.regions[r][c] or 1
+                table.insert(wolves, { r = r, c = c, reg = reg })
             end
         end
     end
@@ -169,9 +170,9 @@ local function Render()
     for r = 1, SIZE do
         for c = 1, SIZE do
             local btn = cells[r][c]
-            local rid = state.regions[r][c] or 1
+            local rid = (state.regions[r] and state.regions[r][c]) or 1
             local col = REGION_COLORS[rid] or REGION_COLORS[1]
-            local m = state.marks[r][c] or 0
+            local m = (state.marks[r] and state.marks[r][c]) or 0
             local isBad = conflicts[r .. "," .. c]
 
             btn:SetBackdropColor(col[1] * 0.52, col[2] * 0.52, col[3] * 0.52, 1)
