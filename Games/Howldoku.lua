@@ -1,185 +1,224 @@
 local _, TG = ...
 
-local SIZE = 9
-local CELL = 34
+local SIZE = 7
+local CELL = 46
 local GAP = 2
 
+local REGION_COLORS = {
+    [1] = { 0.72, 0.28, 0.28 }, -- Crimson
+    [2] = { 0.28, 0.50, 0.80 }, -- Cobalt
+    [3] = { 0.28, 0.68, 0.40 }, -- Emerald
+    [4] = { 0.78, 0.64, 0.24 }, -- Amber
+    [5] = { 0.58, 0.34, 0.74 }, -- Violet
+    [6] = { 0.26, 0.66, 0.68 }, -- Teal
+    [7] = { 0.72, 0.44, 0.26 }, -- Copper
+}
+
 local WOLF_ICONS = {}
-for i = 1, 9 do
+for i = 1, 7 do
     WOLF_ICONS[i] = "Interface\\AddOns\\TaxiGames\\assets\\wolf_" .. i .. ".png"
 end
 
 local game = {
     id = "howldoku",
     name = "Howldoku",
-    description = "Wolf-themed 9x9 Sudoku: place each wolf once per row, col & box.",
+    description = "1 wolf per row, column & color region. Wolves cannot touch!",
 }
 
+-- marks[r][c]: 0 = empty, 1 = X, 2 = Wolf
 local state = {
-    board = {},
-    fixed = {},
-    mistakes = 0,
+    regions = {},
+    marks = {},
+    level = 1,
     won = false,
 }
 
-local selected = nil
 local cells = {}
 local popAnims = {}
 local winPulse = 0
+local ui = {}
 
-local function GenerateHowldoku(clues)
-    local base = {}
-    for r = 0, 8 do
-        base[r + 1] = {}
-        for c = 0, 8 do
-            base[r + 1][c + 1] = ((r * 3 + math.floor(r / 3) + c) % 9) + 1
-        end
-    end
+local function GenerateWolfPlacement(n)
+    local cols = {}
+    local usedCol = {}
 
-    local map = { 1,2,3,4,5,6,7,8,9 }
-    for i = 9, 2, -1 do
-        local j = math.random(1, i)
-        map[i], map[j] = map[j], map[i]
-    end
-    for r = 1, 9 do
-        for c = 1, 9 do
-            base[r][c] = map[base[r][c]]
+    local function Backtrack(r)
+        if r > n then return true end
+        local order = {}
+        for c = 1, n do table.insert(order, c) end
+        for i = n, 2, -1 do
+            local j = math.random(1, i)
+            order[i], order[j] = order[j], order[i]
         end
-    end
-
-    for band = 0, 2 do
-        for _ = 1, 4 do
-            local r1 = band * 3 + math.random(1, 3)
-            local r2 = band * 3 + math.random(1, 3)
-            base[r1], base[r2] = base[r2], base[r1]
-        end
-    end
-    for stack = 0, 2 do
-        for _ = 1, 4 do
-            local c1 = stack * 3 + math.random(1, 3)
-            local c2 = stack * 3 + math.random(1, 3)
-            for r = 1, 9 do
-                base[r][c1], base[r][c2] = base[r][c2], base[r][c1]
+        for _, c in ipairs(order) do
+            if not usedCol[c] then
+                local touchesPrev = (r > 1 and math.abs(cols[r - 1] - c) <= 1)
+                if not touchesPrev then
+                    cols[r] = c
+                    usedCol[c] = true
+                    if Backtrack(r + 1) then return true end
+                    usedCol[c] = false
+                end
             end
         end
+        return false
     end
 
-    local board = {}
-    local fixed = {}
-    local positions = {}
-    for r = 1, 9 do
-        board[r] = {}
-        fixed[r] = {}
-        for c = 1, 9 do
-            board[r][c] = base[r][c]
-            fixed[r][c] = true
-            table.insert(positions, { r, c })
-        end
+    if Backtrack(1) then
+        return cols
     end
-
-    for i = #positions, 2, -1 do
-        local j = math.random(1, i)
-        positions[i], positions[j] = positions[j], positions[i]
-    end
-
-    local toRemove = 81 - (clues or 44)
-    for i = 1, toRemove do
-        local p = positions[i]
-        board[p[1]][p[2]] = 0
-        fixed[p[1]][p[2]] = false
-    end
-
-    return board, fixed
+    return { 1, 3, 5, 7, 2, 4, 6 }
 end
 
-local function HasConflict(r, c, val)
-    if val == 0 then return false end
-    for i = 1, 9 do
-        if i ~= c and state.board[r][i] == val then return true end
-        if i ~= r and state.board[i][c] == val then return true end
+local function GeneratePuzzle()
+    local wolfCols = GenerateWolfPlacement(SIZE)
+    local regions = {}
+    local queues = {}
+    for r = 1, SIZE do
+        regions[r] = {}
+        for c = 1, SIZE do regions[r][c] = 0 end
     end
-    local br = math.floor((r - 1) / 3) * 3 + 1
-    local bc = math.floor((c - 1) / 3) * 3 + 1
-    for rr = br, br + 2 do
-        for cc = bc, bc + 2 do
-            if (rr ~= r or cc ~= c) and state.board[rr][cc] == val then
-                return true
+
+    for r = 1, SIZE do
+        local c = wolfCols[r]
+        regions[r][c] = r
+        queues[r] = { { r, c } }
+    end
+
+    local remaining = SIZE * SIZE - SIZE
+    local dirs = { {-1,0}, {1,0}, {0,-1}, {0,1} }
+
+    while remaining > 0 do
+        local regOrder = {}
+        for i = 1, SIZE do table.insert(regOrder, i) end
+        for i = SIZE, 2, -1 do
+            local j = math.random(1, i)
+            regOrder[i], regOrder[j] = regOrder[j], regOrder[i]
+        end
+        local progressed = false
+        for _, rid in ipairs(regOrder) do
+            local frontier = {}
+            for _, pt in ipairs(queues[rid]) do
+                for _, d in ipairs(dirs) do
+                    local nr, nc = pt[1] + d[1], pt[2] + d[2]
+                    if nr >= 1 and nr <= SIZE and nc >= 1 and nc <= SIZE and regions[nr][nc] == 0 then
+                        table.insert(frontier, { nr, nc })
+                    end
+                end
+            end
+            if #frontier > 0 then
+                local pick = frontier[math.random(1, #frontier)]
+                regions[pick[1]][pick[2]] = rid
+                table.insert(queues[rid], pick)
+                remaining = remaining - 1
+                progressed = true
+                if remaining == 0 then break end
             end
         end
+        if not progressed then break end
     end
-    return false
+
+    local marks = {}
+    for r = 1, SIZE do
+        marks[r] = {}
+        for c = 1, SIZE do marks[r][c] = 0 end
+    end
+    return regions, marks
 end
 
-local function CheckWin()
-    for r = 1, 9 do
-        for c = 1, 9 do
-            local v = state.board[r][c]
-            if v == 0 or HasConflict(r, c, v) then
-                return false
+local function EvaluateWolves()
+    local wolves = {}
+    local conflicts = {}
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            if state.marks[r][c] == 2 then
+                table.insert(wolves, { r = r, c = c, reg = state.regions[r][c] })
             end
         end
     end
-    return true
+
+    for i = 1, #wolves do
+        for j = i + 1, #wolves do
+            local a, b = wolves[i], wolves[j]
+            local bad = (a.r == b.r) or (a.c == b.c) or (a.reg == b.reg)
+                     or (math.abs(a.r - b.r) <= 1 and math.abs(a.c - b.c) <= 1)
+            if bad then
+                conflicts[a.r .. "," .. a.c] = true
+                conflicts[b.r .. "," .. b.c] = true
+            end
+        end
+    end
+
+    local conflictCount = 0
+    for _ in pairs(conflicts) do conflictCount = conflictCount + 1 end
+    local won = (#wolves == SIZE and conflictCount == 0)
+    return #wolves, conflicts, won
 end
 
 local function Render()
     if not game.frame then return end
 
-    local filled = 0
-    for r = 1, 9 do
-        for c = 1, 9 do
-            local btn = cells[r][c]
-            local v = state.board[r][c] or 0
-            local isFixed = state.fixed[r][c]
-            local isSel = selected and selected[1] == r and selected[2] == c
-            local conflict = HasConflict(r, c, v)
-            if v > 0 then filled = filled + 1 end
-
-            if v > 0 then
-                btn.icon:SetTexture(WOLF_ICONS[v])
-                btn.icon:Show()
-            else
-                btn.icon:Hide()
-            end
-
-            if conflict then
-                btn:SetBackdropColor(0.45, 0.14, 0.14, 1)
-                btn:SetBackdropBorderColor(1, 0.35, 0.35, 1)
-            elseif isSel then
-                btn:SetBackdropColor(0.24, 0.34, 0.52, 1)
-                btn:SetBackdropBorderColor(1, 0.88, 0.30, 1)
-            elseif isFixed then
-                btn:SetBackdropColor(0.16, 0.15, 0.18, 1)
-                btn:SetBackdropBorderColor(0.36, 0.34, 0.30, 0.9)
-            else
-                btn:SetBackdropColor(0.09, 0.11, 0.15, 1)
-                btn:SetBackdropBorderColor(0.24, 0.26, 0.34, 0.9)
-            end
-        end
-    end
-
+    local wolfCount, conflicts, won = EvaluateWolves()
     local wasWon = state.won
-    state.won = CheckWin()
+    state.won = won
     if state.won and not wasWon then
         local stats = TG:GetStatsTable(game.id)
         stats.solved = (stats.solved or 0) + 1
     end
 
+    for r = 1, SIZE do
+        for c = 1, SIZE do
+            local btn = cells[r][c]
+            local rid = state.regions[r][c] or 1
+            local col = REGION_COLORS[rid] or REGION_COLORS[1]
+            local m = state.marks[r][c] or 0
+            local isBad = conflicts[r .. "," .. c]
+
+            btn:SetBackdropColor(col[1] * 0.52, col[2] * 0.52, col[3] * 0.52, 1)
+
+            if m == 2 then
+                btn.icon:SetTexture(WOLF_ICONS[rid] or WOLF_ICONS[1])
+                btn.icon:Show()
+                btn.label:SetText("")
+            elseif m == 1 then
+                btn.icon:Hide()
+                btn.label:SetText("X")
+                btn.label:SetTextColor(0.85, 0.85, 0.90, 0.70)
+            else
+                btn.icon:Hide()
+                btn.label:SetText("")
+            end
+
+            if isBad then
+                btn:SetBackdropBorderColor(1.0, 0.25, 0.25, 1)
+            elseif state.won and m == 2 then
+                btn:SetBackdropBorderColor(0.35, 0.95, 0.55, 1)
+            else
+                btn:SetBackdropBorderColor(col[1] * 0.95, col[2] * 0.95, col[3] * 0.95, 0.9)
+            end
+        end
+    end
+
+    ui.levelText:SetText("Level " .. state.level .. " (" .. SIZE .. "x" .. SIZE .. ")")
     if state.won then
-        TG:SetStatusText("|cff55ee77Howldoku Pack Complete!|r")
+        TG:SetStatusText("|cff55ee77Howldoku Solved! All 7 wolves placed!|r")
+        ui.nextBtn:Show()
     else
-        TG:SetStatusText("Wolves Placed: " .. filled .. " / 81")
+        TG:SetStatusText("Wolves: " .. wolfCount .. " / " .. SIZE)
+        ui.nextBtn:Hide()
     end
 end
 
-local function PlaceWolf(w)
-    if state.won or not selected then return end
-    local r, c = selected[1], selected[2]
-    if state.fixed[r][c] then return end
-    state.board[r][c] = w
-    popAnims[r .. "," .. c] = 0
-    if w > 0 and HasConflict(r, c, w) then
-        state.mistakes = state.mistakes + 1
+local function OnCellClick(r, c, button)
+    if state.won then return end
+    if button == "RightButton" then
+        state.marks[r][c] = (state.marks[r][c] == 2) and 0 or 2
+    else
+        -- Cycle: Empty (0) -> X (1) -> Wolf (2) -> Empty (0)
+        state.marks[r][c] = (state.marks[r][c] + 1) % 3
+    end
+    if state.marks[r][c] == 2 then
+        popAnims[r .. "," .. c] = 0
     end
     Render()
 end
@@ -187,10 +226,14 @@ end
 function game:Create(parent)
     local f = CreateFrame("Frame", nil, parent)
 
-    local boardSize = SIZE * CELL + (SIZE + 1) * GAP + 8
+    local levelText = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    levelText:SetPoint("TOP", f, "TOP", 0, -10)
+    ui.levelText = levelText
+
+    local boardSize = SIZE * CELL + (SIZE + 1) * GAP
     local board = CreateFrame("Frame", nil, f, "BackdropTemplate")
     board:SetSize(boardSize, boardSize)
-    board:SetPoint("TOP", f, "TOP", 0, -14)
+    board:SetPoint("TOP", levelText, "BOTTOM", 0, -8)
     board:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
         edgeFile = "Interface\\Buttons\\WHITE8X8",
@@ -199,46 +242,47 @@ function game:Create(parent)
     board:SetBackdropColor(0.04, 0.05, 0.07, 1)
     board:SetBackdropBorderColor(0.55, 0.45, 0.25, 1)
 
-    for r = 1, 9 do
+    for r = 1, SIZE do
         cells[r] = {}
-        local boxOffY = math.floor((r - 1) / 3) * 4
-        for c = 1, 9 do
-            local boxOffX = math.floor((c - 1) / 3) * 4
+        for c = 1, SIZE do
             local btn = TG:CreateFlatButton(board, CELL, CELL, "")
-            btn:SetPoint("TOPLEFT", board, "TOPLEFT", GAP + (c - 1) * (CELL + GAP) + boxOffX, -GAP - (r - 1) * (CELL + GAP) - boxOffY)
+            btn:SetPoint("TOPLEFT", board, "TOPLEFT", GAP + (c - 1) * (CELL + GAP), -GAP - (r - 1) * (CELL + GAP))
+            btn.label:SetFontObject("GameFontNormalLarge")
             local tex = btn:CreateTexture(nil, "OVERLAY")
-            tex:SetSize(CELL - 6, CELL - 6)
+            tex:SetSize(CELL - 8, CELL - 8)
             tex:SetPoint("CENTER")
             tex:Hide()
             btn.icon = tex
-            btn:SetScript("OnClick", function()
-                selected = { r, c }
-                Render()
-            end)
+            btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            btn:SetScript("OnClick", function(_, button) OnCellClick(r, c, button) end)
             cells[r][c] = btn
         end
     end
 
-    -- Wolf picker row 1..9 + Clear
-    local pickerY = -boardSize - 24
-    local totalW = 10 * 32 + 9 * 3
-    local startX = (396 - totalW) / 2
-    for w = 1, 9 do
-        local b = TG:CreateFlatButton(f, 32, 28, "", { 0.16, 0.18, 0.24 })
-        b:SetPoint("TOPLEFT", f, "TOPLEFT", startX + (w - 1) * 35, pickerY)
-        local tex = b:CreateTexture(nil, "OVERLAY")
-        tex:SetSize(22, 22)
-        tex:SetPoint("CENTER")
-        tex:SetTexture(WOLF_ICONS[w])
-        b:SetScript("OnClick", function() PlaceWolf(w) end)
-    end
-    local clr = TG:CreateFlatButton(f, 32, 28, "X", { 0.30, 0.16, 0.16 })
-    clr:SetPoint("TOPLEFT", f, "TOPLEFT", startX + 9 * 35, pickerY)
-    clr:SetScript("OnClick", function() PlaceWolf(0) end)
+    local clearBtn = TG:CreateFlatButton(f, 96, 24, "Clear Marks")
+    clearBtn:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -10)
+    clearBtn:SetScript("OnClick", function()
+        for r = 1, SIZE do
+            for c = 1, SIZE do state.marks[r][c] = 0 end
+        end
+        state.won = false
+        Render()
+    end)
+
+    local nextBtn = TG:CreateFlatButton(f, 106, 24, "Next Level >", { 0.18, 0.42, 0.24 })
+    nextBtn:SetPoint("TOPRIGHT", board, "BOTTOMRIGHT", 0, -10)
+    nextBtn:SetScript("OnClick", function()
+        state.level = state.level + 1
+        state.won = false
+        state.regions, state.marks = GeneratePuzzle()
+        Render()
+    end)
+    nextBtn:Hide()
+    ui.nextBtn = nextBtn
 
     local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
-    tip:SetText("Click a tile and choose a wolf (or press 1-9). Backspace clears.")
+    tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 6)
+    tip:SetText("Left-click: Empty -> X -> Wolf | Right-click: Wolf. No touching!")
 
     f:SetScript("OnUpdate", function(_, elapsed)
         for key, t in pairs(popAnims) do
@@ -256,10 +300,13 @@ function game:Create(parent)
         end
         if state.won then
             winPulse = winPulse + elapsed
-            local p = 0.5 + 0.5 * math.sin(winPulse * 4)
-            for r = 1, 9 do
-                for c = 1, 9 do
-                    cells[r][c]:SetBackdropColor(0.14 + 0.10 * p, 0.30 + 0.18 * p, 0.18 + 0.10 * p, 1)
+            local p = 0.5 + 0.5 * math.sin(winPulse * 5)
+            for r = 1, SIZE do
+                for c = 1, SIZE do
+                    if state.marks[r][c] == 2 then
+                        local sz = (CELL - 8) + 4 * p
+                        cells[r][c].icon:SetSize(sz, sz)
+                    end
                 end
             end
         end
@@ -269,19 +316,17 @@ function game:Create(parent)
 end
 
 function game:Reset()
-    selected = nil
-    state.mistakes = 0
+    state.level = 1
     state.won = false
-    state.board, state.fixed = GenerateHowldoku(44)
+    state.regions, state.marks = GeneratePuzzle()
     Render()
 end
 
 function game:LoadState(saved)
-    selected = nil
-    if saved and saved.board and saved.fixed then
-        state.board = saved.board
-        state.fixed = saved.fixed
-        state.mistakes = saved.mistakes or 0
+    if saved and saved.regions and #saved.regions == SIZE and saved.marks then
+        state.regions = saved.regions
+        state.marks = saved.marks
+        state.level = saved.level or 1
         state.won = saved.won or false
         Render()
     else
@@ -292,38 +337,19 @@ end
 function game:SaveState()
     return {
         inProgress = not state.won,
-        board = TG.DeepCopy(state.board),
-        fixed = TG.DeepCopy(state.fixed),
-        mistakes = state.mistakes,
+        regions = TG.DeepCopy(state.regions),
+        marks = TG.DeepCopy(state.marks),
+        level = state.level,
         won = state.won,
     }
 end
 
-function game:OnKeyDown(key)
-    local num = tonumber(key)
-    if num and num >= 1 and num <= 9 then
-        PlaceWolf(num)
-        return true
-    elseif key == "BACKSPACE" or key == "DELETE" or key == "0" then
-        PlaceWolf(0)
-        return true
-    end
-    return false
-end
-
 function game:GetStats()
     local stats = TG:GetStatsTable(self.id)
-    local filled = 0
-    for r = 1, 9 do
-        for c = 1, 9 do
-            if state.board[r] and (state.board[r][c] or 0) > 0 then
-                filled = filled + 1
-            end
-        end
-    end
+    local wolfCount = EvaluateWolves()
     return {
-        { label = "Wolves Placed", value = filled .. " / 81" },
-        { label = "Conflicts", value = state.mistakes },
+        { label = "Level", value = "#" .. state.level },
+        { label = "Wolves Placed", value = wolfCount .. " / " .. SIZE },
         { label = "Packs Solved", value = stats.solved or 0 },
     }
 end
