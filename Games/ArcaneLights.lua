@@ -76,14 +76,11 @@ local function Render()
             local btn = cells[r][c]
             if on then
                 lit = lit + 1
-                btn:SetBackdropColor(0.28, 0.72, 0.95, 1)
-                btn:SetBackdropBorderColor(0.75, 0.92, 1.0, 1)
-                btn.label:SetText("*")
-                btn.label:SetTextColor(1, 1, 1)
+                btn.runeTex:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\rune_on.png")
+                btn:SetBackdropBorderColor(0.55, 0.92, 1.0, 1)
             else
-                btn:SetBackdropColor(0.11, 0.12, 0.16, 1)
+                btn.runeTex:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\rune_off.png")
                 btn:SetBackdropBorderColor(0.24, 0.27, 0.34, 1)
-                btn.label:SetText("")
             end
         end
     end
@@ -144,7 +141,10 @@ function game:Create(parent)
         for c = 1, SIZE do
             local btn = TG:CreateFlatButton(board, CELL, CELL, "")
             btn:SetPoint("TOPLEFT", board, "TOPLEFT", GAP + (c - 1) * (CELL + GAP), -GAP - (r - 1) * (CELL + GAP))
-            btn.label:SetFontObject("GameFontNormalLarge")
+            local rTex = btn:CreateTexture(nil, "ARTWORK")
+            rTex:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+            rTex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+            btn.runeTex = rTex
             btn:SetScript("OnClick", function()
                 OnCellClick(r, c)
             end)
