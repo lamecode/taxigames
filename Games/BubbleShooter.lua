@@ -253,10 +253,17 @@ function game:Create(parent)
         end
     end
 
-    local aimLine = arena:CreateLine(nil, "ARTWORK")
-    aimLine:SetThickness(2)
-    aimLine:SetColorTexture(1, 1, 1, 0.35)
+    local aimLine = arena:CreateLine(nil, "OVERLAY")
+    aimLine:SetThickness(3)
+    aimLine:SetColorTexture(1, 0.92, 0.55, 0.85)
     ui.aimLine = aimLine
+
+    local aimHeadL = arena:CreateLine(nil, "OVERLAY")
+    aimHeadL:SetThickness(2.5)
+    aimHeadL:SetColorTexture(1, 0.92, 0.55, 0.85)
+    local aimHeadR = arena:CreateLine(nil, "OVERLAY")
+    aimHeadR:SetThickness(2.5)
+    aimHeadR:SetColorTexture(1, 0.92, 0.55, 0.85)
 
     local cannonY = ARENA_H - 20
     local cannonX = ARENA_W / 2
@@ -321,18 +328,37 @@ function game:Create(parent)
     f:SetScript("OnUpdate", function(_, elapsed)
         if not f:IsShown() then return end
 
-        -- Aim line
+        -- Short aim arrow (~ball length)
         if arena:IsMouseOver() and not shot and not state.gameOver then
             local cx, cy = GetCursorPosition()
             local scale = arena:GetEffectiveScale()
             local mx = (cx - arena:GetLeft() * scale) / scale
             local my = (arena:GetTop() * scale - cy) / scale
-            my = math.min(cannonY - 25, my)
-            aimLine:SetStartPoint("TOPLEFT", arena, cannonX, -cannonY)
-            aimLine:SetEndPoint("TOPLEFT", arena, mx, -my)
+            local dx = mx - cannonX
+            local dy = math.min(-25, my - cannonY)
+            local len = math.sqrt(dx * dx + dy * dy)
+            local ux, uy = dx / len, dy / len
+
+            local sx, sy = cannonX + ux * 15, cannonY + uy * 15
+            local ex, ey = cannonX + ux * 45, cannonY + uy * 45
+            aimLine:SetStartPoint("TOPLEFT", arena, sx, -sy)
+            aimLine:SetEndPoint("TOPLEFT", arena, ex, -ey)
             aimLine:Show()
+
+            -- Arrowhead fins
+            local px, py = -uy, ux
+            local hx1, hy1 = ex - ux * 8 + px * 6, ey - uy * 8 + py * 6
+            local hx2, hy2 = ex - ux * 8 - px * 6, ey - uy * 8 - py * 6
+            aimHeadL:SetStartPoint("TOPLEFT", arena, ex, -ey)
+            aimHeadL:SetEndPoint("TOPLEFT", arena, hx1, -hy1)
+            aimHeadL:Show()
+            aimHeadR:SetStartPoint("TOPLEFT", arena, ex, -ey)
+            aimHeadR:SetEndPoint("TOPLEFT", arena, hx2, -hy2)
+            aimHeadR:Show()
         else
             aimLine:Hide()
+            aimHeadL:Hide()
+            aimHeadR:Hide()
         end
 
         -- Pop animations
