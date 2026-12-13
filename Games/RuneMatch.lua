@@ -206,12 +206,12 @@ local function HasValidMove(g)
     for r = 1, SIZE do
         for c = 1, SIZE do
             local o = g[r][c]
-            if o and o.power == "COLOR" then
+            if o and o.power then
                 return true
             end
             if c < SIZE then
                 local o2 = g[r][c + 1]
-                if o and o2 and o.power and o2.power then return true end
+                if o2 and o2.power then return true end
                 g[r][c], g[r][c + 1] = g[r][c + 1], g[r][c]
                 local cnt = FindMatchGroups(g)
                 g[r][c], g[r][c + 1] = g[r][c + 1], g[r][c]
@@ -610,11 +610,11 @@ local function TrySwap(r1, c1, r2, c2)
                 end
             end
         end
-    elseif o1.power and o2.power then
+    elseif o1.power or o2.power then
         specialClear = {}
         for r = 1, SIZE do specialClear[r] = {} end
-        specialClear[r1][c1] = true
-        specialClear[r2][c2] = true
+        if o1.power then specialClear[r2][c2] = true end
+        if o2.power then specialClear[r1][c1] = true end
     end
 
     local isValid = (specialClear ~= nil) or (FindMatchGroups(state.grid) > 0)
@@ -659,7 +659,15 @@ local function OnCellClick(r, c)
     local sr, sc = selected[1], selected[2]
     if sr == r and sc == c then
         selected = nil
-        Render()
+        if state.grid[r][c] and state.grid[r][c].power then
+            combo = 1
+            local clearMap = {}
+            for rr = 1, SIZE do clearMap[rr] = {} end
+            clearMap[r][c] = true
+            StartPopAnim(clearMap, nil)
+        else
+            Render()
+        end
         return
     end
 
