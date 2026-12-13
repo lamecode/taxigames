@@ -289,8 +289,21 @@ function TG:BuildMainFrame()
     helpBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
     helpBtn:SetScript("OnClick", function()
         if f.welcomePanel then
-            f.welcomePanel:Show()
+            if f.welcomePanel:IsShown() then
+                f.welcomePanel:Hide()
+            else
+                f.welcomePanel:Show()
+            end
         end
+    end)
+    helpBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("How TaxiGames Works")
+        GameTooltip:AddLine("Click to replay the welcome tutorial.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    helpBtn:HookScript("OnLeave", function()
+        GameTooltip:Hide()
     end)
 
     -- Title bar (active game name + action buttons)
@@ -972,10 +985,16 @@ function TG:OpenPopup(randomGame)
     local f = self:BuildMainFrame()
     f:Show()
     self:InitDB()
-    if not TaxiGamesDB.welcomeShown and f.welcomePanel then
+    local showWelcome = not TaxiGamesDB.welcomeShown
+    if showWelcome and f.welcomePanel then
+        TaxiGamesDB.welcomeShown = true
         f.welcomePanel:Show()
     end
-    if randomGame and TaxiGamesDB.favoriteGame and self.gamesById[TaxiGamesDB.favoriteGame] then
+
+    if not TaxiGamesDB.firstGameOpened and self.gamesById["rune_match"] then
+        TaxiGamesDB.firstGameOpened = true
+        self:LoadGame("rune_match")
+    elseif randomGame and TaxiGamesDB.favoriteGame and self.gamesById[TaxiGamesDB.favoriteGame] then
         self:LoadGame(TaxiGamesDB.favoriteGame)
     elseif randomGame or not self.activeGame then
         self:SwitchToRandomGame(false)
@@ -1153,6 +1172,17 @@ watcher:SetScript("OnEvent", function(self, event, arg1)
         CheckTaxiState()
         if C_Timer and C_Timer.After then
             C_Timer.After(0.25, CheckTaxiState)
+            if event == "PLAYER_ENTERING_WORLD" then
+                TG:InitDB()
+                if not TaxiGamesDB.welcomeShown then
+                    C_Timer.After(1.5, function()
+                        TG:InitDB()
+                        if not TaxiGamesDB.welcomeShown then
+                            TG:OpenPopup(false)
+                        end
+                    end)
+                end
+            end
         end
     end
 end)
