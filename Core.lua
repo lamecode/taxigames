@@ -1018,9 +1018,20 @@ local function UpdateMinimapButtonPos(btn)
     local angle = TaxiGamesDB.minimap.angle or 220
     local rad = math.rad(angle)
     local w = Minimap:GetWidth() or 0
-    local radius = (w > 40) and ((w / 2) + 8) or 106
+    local h = Minimap:GetHeight() or 0
+    local rx = (w > 40) and ((w / 2) + 8) or 106
+    local ry = (h > 40) and ((h / 2) + 8) or 106
+    local cosA, sinA = math.cos(rad), math.sin(rad)
+    local x, y = cosA * rx, sinA * ry
+    if GetMinimapShape and GetMinimapShape() == "SQUARE" then
+        local maxComp = math.max(math.abs(cosA), math.abs(sinA))
+        if maxComp > 0 then
+            x = (cosA / maxComp) * rx
+            y = (sinA / maxComp) * ry
+        end
+    end
     btn:ClearAllPoints()
-    btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
+    btn:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
 
 function TG:BuildMinimapButton()
@@ -1049,6 +1060,11 @@ function TG:BuildMinimapButton()
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 
     UpdateMinimapButtonPos(btn)
+    if Minimap.HookScript then
+        Minimap:HookScript("OnSizeChanged", function()
+            UpdateMinimapButtonPos(btn)
+        end)
+    end
 
     btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
