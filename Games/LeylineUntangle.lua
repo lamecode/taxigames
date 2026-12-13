@@ -9,6 +9,11 @@ local game = {
     id = "leyline_untangle",
     name = "Leyline Untangle",
     description = "Swap leyline nodes until no lines cross each other.",
+    tutorial = "Untangle the leyline web so that zero red crossing lines remain.\n\n" ..
+               "• Red lines are currently crossing another line.\n" ..
+               "• Green/Cyan lines are untangled.\n\n" ..
+               "Controls:\n" ..
+               "• Click one node to select it, then click another node to swap their positions.",
 }
 
 local state = {

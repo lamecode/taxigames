@@ -20,6 +20,11 @@ local game = {
     id = "chess",
     name = "Chess",
     description = "Play Chess against an AI opponent with legal move hints.",
+    tutorial = "Standard Chess rules against an AI opponent (you play White).\n\n" ..
+               "• Click any White piece to highlight all legal moves in green.\n" ..
+               "• Click a green square to move or capture.\n" ..
+               "• Pawns reaching the top row automatically promote to a Queen.\n" ..
+               "• Checkmate the Black King to win!",
 }
 
 local state = {

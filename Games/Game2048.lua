@@ -23,6 +23,9 @@ local game = {
     id = "game_2048",
     name = "2048",
     description = "Slide and merge matching numbers to reach 2048.",
+    tutorial = "Slide all tiles in one direction; matching numbers merge into their sum!\n\n" ..
+               "Controls:\n" ..
+               "• Swipe with your mouse on the board, click the arrow buttons, or use WASD / Arrow Keys.",
 }
 
 local state = {

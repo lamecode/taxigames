@@ -5,10 +5,25 @@ local ARENA_H = 310
 local TANK_SZ = 24
 local BULLET_SZ = 6
 
+local TANK_TYPES = {
+    scout = { hp = 1, speed = 92,  shootCd = 1.50, bulletSpeed = 200, pts = 100, col = { 1.00, 0.55, 0.35 } },
+    rapid = { hp = 1, speed = 72,  shootCd = 0.78, bulletSpeed = 265, pts = 175, col = { 0.95, 0.35, 0.95 } },
+    heavy = { hp = 2, speed = 52,  shootCd = 1.40, bulletSpeed = 220, pts = 225, col = { 0.90, 0.25, 0.25 } },
+    boss  = { hp = 3, speed = 46,  shootCd = 0.95, bulletSpeed = 265, pts = 350, col = { 1.00, 0.82, 0.25 } },
+}
+
 local game = {
     id = "tonks",
     name = "Tonks",
-    description = "Battle AI enemy tanks across the arena. Dodge & fire!",
+    description = "Battle AI enemy tanks across random arenas. Dodge & fire!",
+    tutorial = "Quest: Destroy every enemy tank in the arena to advance!\n\n" ..
+               "Controls:\n" ..
+               "• Hold WASD / Arrow Keys (or D-pad) to drive smoothly\n" ..
+               "• Press Space (or FIRE) to shoot\n\n" ..
+               "Enemy Tanks:\n" ..
+               "• Orange Scout (1 HP): Fast mover\n" ..
+               "• Purple Gunner (1 HP): Rapid-fire, fast shells\n" ..
+               "• Red Heavy (2 HP) & Gold Boss (3 HP): Armored!",
 }
 
 local state = {
@@ -55,24 +70,52 @@ local function HitsBlock(x, y, sz)
 end
 
 local function SpawnWave()
-    state.blocks = {
-        { x = 95, y = 105, w = 36, h = 24 },
-        { x = 265, y = 105, w = 36, h = 24 },
-        { x = 180, y = 160, w = 44, h = 24 },
-        { x = 95, y = 215, w = 36, h = 24 },
-        { x = 265, y = 215, w = 36, h = 24 },
-    }
+    -- Randomly generate 4..7 obstacle blocks away from player & enemy spawns
+    state.blocks = {}
+    local targetBlocks = math.random(4, 7)
+    for _ = 1, 40 do
+        if #state.blocks >= targetBlocks then break end
+        local w = math.random(28, 50)
+        local h = math.random(20, 32)
+        local bx = math.random(44, ARENA_W - 44)
+        local by = math.random(68, ARENA_H - 68)
+        local nearPlayer = RectOverlap(bx, by, w + 32, h + 32, 180, 270, TANK_SZ, TANK_SZ)
+        local overlapsOther = false
+        for _, ob in ipairs(state.blocks) do
+            if RectOverlap(bx, by, w + 16, h + 16, ob.x, ob.y, ob.w, ob.h) then
+                overlapsOther = true
+                break
+            end
+        end
+        if not nearPlayer and not overlapsOther then
+            table.insert(state.blocks, { x = bx, y = by, w = w, h = h })
+        end
+    end
+
     state.enemies = {}
-    local count = math.min(5, 2 + math.floor(state.wave / 2))
+    local count = math.min(6, 2 + math.floor(state.wave / 2))
     local dirs = { "UP", "DOWN", "LEFT", "RIGHT" }
     for i = 1, count do
         local ex = 40 + ((i - 1) * (ARENA_W - 80) / math.max(1, count - 1))
+        local roll = math.random()
+        local kind = "scout"
+        if state.wave >= 3 and i == 1 and roll < 0.35 then
+            kind = "boss"
+        elseif roll < 0.30 then
+            kind = "rapid"
+        elseif roll < 0.60 then
+            kind = "heavy"
+        end
+        local info = TANK_TYPES[kind]
         table.insert(state.enemies, {
             x = ex,
-            y = 34,
+            y = 32,
             dir = dirs[math.random(1, 4)],
-            moveTimer = 0.8 + math.random(),
-            shootTimer = 1.0 + math.random(),
+            kind = kind,
+            hp = info.hp,
+            maxHp = info.hp,
+            moveTimer = 0.6 + math.random(),
+            shootTimer = info.shootCd * (0.6 + math.random() * 0.6),
         })
     end
 end
@@ -81,13 +124,14 @@ local function AddExplosion(x, y, r, g, b)
     table.insert(explosions, { x = x, y = y, t = 0, r = r, g = g, b = b })
 end
 
-local function FireBullet(x, y, dir, isPlayer)
+local function FireBullet(x, y, dir, isPlayer, speedOverride)
     local v = DIR_VEC[dir]
+    local spd = speedOverride or 220
     table.insert(bullets, {
         x = x + v[1] * 14,
         y = y + v[2] * 14,
-        vx = v[1] * 210,
-        vy = v[2] * 210,
+        vx = v[1] * spd,
+        vy = v[2] * spd,
         isPlayer = isPlayer,
     })
 end
@@ -119,6 +163,12 @@ local function Render()
         local ef = enemyFrames[i]
         local e = state.enemies[i]
         if e then
+            local info = TANK_TYPES[e.kind or "scout"]
+            if e.hp and e.maxHp and e.hp < e.maxHp then
+                ef.tex:SetVertexColor(1.0, 0.75, 0.45, 1)
+            else
+                ef.tex:SetVertexColor(info.col[1], info.col[2], info.col[3], 1)
+            end
             ef:ClearAllPoints()
             ef:SetPoint("CENTER", ui.arena, "TOPLEFT", e.x, -e.y)
             ef.tex:SetRotation(DIR_VEC[e.dir][3])
@@ -170,10 +220,10 @@ local function Render()
     elseif state.paused then
         ui.overlayText:SetText("PAUSED\nClick Resume or Press P")
         ui.overlay:Show()
-        TG:SetStatusText("Paused - Wave " .. state.wave .. " | Lives: " .. state.lives)
+        TG:SetStatusText("Paused - Quest: Kill " .. #state.enemies .. " tanks")
     else
         ui.overlay:Hide()
-        TG:SetStatusText("Wave " .. state.wave .. "  |  Lives: " .. state.lives .. "  |  Score: " .. state.score)
+        TG:SetStatusText("Quest: Kill all tanks (" .. #state.enemies .. " left)  |  Lives: " .. state.lives)
     end
     ui.pauseBtn.label:SetText(state.paused and "Resume" or "Pause")
 end
@@ -339,20 +389,21 @@ function game:Create(parent)
         -- Update enemies
         local dirs = { "UP", "DOWN", "LEFT", "RIGHT" }
         for _, e in ipairs(state.enemies) do
+            local info = TANK_TYPES[e.kind or "scout"]
             e.moveTimer = e.moveTimer - elapsed
             e.shootTimer = e.shootTimer - elapsed
             local v = DIR_VEC[e.dir]
-            local nx = e.x + v[1] * 65 * elapsed
-            local ny = e.y + v[2] * 65 * elapsed
+            local nx = e.x + v[1] * info.speed * elapsed
+            local ny = e.y + v[2] * info.speed * elapsed
             if nx < 14 or nx > ARENA_W - 14 or ny < 14 or ny > ARENA_H - 14 or HitsBlock(nx, ny, TANK_SZ - 2) or e.moveTimer <= 0 then
                 e.dir = dirs[math.random(1, 4)]
-                e.moveTimer = 0.7 + math.random() * 1.2
+                e.moveTimer = 0.7 + math.random() * 1.1
             else
                 e.x, e.y = nx, ny
             end
             if e.shootTimer <= 0 then
-                e.shootTimer = 1.2 + math.random() * 1.2
-                FireBullet(e.x, e.y, e.dir, false)
+                e.shootTimer = info.shootCd * (0.75 + math.random() * 0.5)
+                FireBullet(e.x, e.y, e.dir, false, info.bulletSpeed)
             end
         end
 
@@ -370,9 +421,13 @@ function game:Create(parent)
                 for ei = #state.enemies, 1, -1 do
                     local e = state.enemies[ei]
                     if RectOverlap(b.x, b.y, BULLET_SZ, BULLET_SZ, e.x, e.y, TANK_SZ, TANK_SZ) then
+                        e.hp = (e.hp or 1) - 1
                         AddExplosion(e.x, e.y, 1.0, 0.45, 0.20)
-                        table.remove(state.enemies, ei)
-                        state.score = state.score + 100
+                        if e.hp <= 0 then
+                            local info = TANK_TYPES[e.kind or "scout"]
+                            table.remove(state.enemies, ei)
+                            state.score = state.score + info.pts
+                        end
                         remove = true
                         break
                     end
@@ -526,10 +581,10 @@ end
 function game:GetStats()
     local stats = TG:GetStatsTable(self.id)
     return {
+        { label = "Quest", value = "Kill " .. #state.enemies .. " tanks" },
+        { label = "Level", value = state.wave },
         { label = "Score", value = state.score },
         { label = "Top Score", value = stats.topScore or 0 },
-        { label = "Wave", value = state.wave },
-        { label = "Best Wave", value = stats.bestWave or 1 },
         { label = "Lives", value = state.lives },
     }
 end

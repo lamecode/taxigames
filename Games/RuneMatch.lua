@@ -24,6 +24,12 @@ local game = {
     id = "rune_match",
     name = "Runelocked Match",
     description = "Swap orbs to match 3+ and trigger Candy-style powerups.",
+    tutorial = "Swap two adjacent orbs to line up 3 or more of the same color.\n\n" ..
+               "Powerups:\n" ..
+               "• Match 4: Row or Column Rocket Blaster (clears an entire line)\n" ..
+               "• L or T Match: Bomb (explodes a 3x3 area)\n" ..
+               "• Match 5: Prismatic Candy (swap with any orb to clear all of that color!)\n\n" ..
+               "Tip: Enable Colorblind Mode in Options -> AddOns -> TaxiGames to show symbols on orbs.",
 }
 
 local state = {

@@ -8,6 +8,12 @@ local game = {
     id = "sudoku",
     name = "Sudoku",
     description = "Classic 9x9 number puzzle with conflict highlights.",
+    tutorial = "Fill the 9x9 grid so every row, column, and 3x3 box contains digits 1 through 9.\n\n" ..
+               "Controls:\n" ..
+               "• Click any empty cell to select it.\n" ..
+               "• Press 1-9 on your keyboard or click the number buttons below.\n" ..
+               "• Press Backspace/Delete or click X to clear a cell.\n" ..
+               "• Duplicate numbers in a row, column, or 3x3 box highlight in red.",
 }
 
 local state = {

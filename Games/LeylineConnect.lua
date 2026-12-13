@@ -23,6 +23,13 @@ local game = {
     id = "leyline_connect",
     name = "Leyline Connect",
     description = "Connect matching colored dots and fill 100% of the board.",
+    tutorial = "Connect every pair of matching colored dots with pipes.\n\n" ..
+               "Rules:\n" ..
+               "• Pipes cannot cross or overlap each other.\n" ..
+               "• You must cover 100% of the grid cells to complete the level!\n\n" ..
+               "Controls:\n" ..
+               "• Click & drag from a colored dot to its matching dot.\n" ..
+               "• Drag backwards to erase, or click a dot to restart that color.",
 }
 
 local state = {

@@ -19,6 +19,12 @@ local game = {
     id = "kobold_mines",
     name = "Kobold Mines",
     description = "Clear all safe tiles without triggering hidden mines.",
+    tutorial = "Reveal every safe tile on the 9x9 board without clicking a hidden mine (10 total).\n\n" ..
+               "• Your very first click is always safe.\n" ..
+               "• Numbers tell you how many mines are in the 8 surrounding squares.\n\n" ..
+               "Controls:\n" ..
+               "• Left-click: Dig a tile\n" ..
+               "• Right-click (or toggle Mode: Flag): Mark/unmark a suspected mine.",
 }
 
 local state = {

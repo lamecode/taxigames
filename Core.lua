@@ -346,6 +346,14 @@ function TG:BuildMainFrame()
     end)
     f.resetBtn = resetBtn
 
+    local tutorialBtn = self:CreateClassicButton(subBar, 74, 24, "Tutorial")
+    tutorialBtn:SetPoint("RIGHT", resetBtn, "LEFT", -6, 0)
+    tutorialBtn:SetScript("OnClick", function()
+        TG:ToggleTutorial()
+    end)
+    tutorialBtn:Hide()
+    f.tutorialBtn = tutorialBtn
+
     -- Content container for games (left)
     local content = CreateFrame("Frame", nil, f, "BackdropTemplate")
     content:SetSize(CONTENT_WIDTH, CONTENT_HEIGHT)
@@ -550,6 +558,36 @@ function TG:BuildMainFrame()
     end)
     f.welcomePanel = welcomePanel
 
+    -- Per-game Tutorial overlay
+    local tutPanel = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    tutPanel:SetAllPoints(content)
+    tutPanel:SetFrameLevel(content:GetFrameLevel() + 25)
+    tutPanel:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    tutPanel:SetBackdropBorderColor(0.85, 0.72, 0.38, 1)
+    tutPanel:Hide()
+
+    local tutTitle = tutPanel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    tutTitle:SetPoint("TOP", tutPanel, "TOP", 0, -20)
+    tutPanel.title = tutTitle
+
+    local tutBody = tutPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    tutBody:SetWidth(CONTENT_WIDTH - 48)
+    tutBody:SetJustifyH("LEFT")
+    tutBody:SetPoint("TOP", tutTitle, "BOTTOM", 0, -18)
+    tutPanel.body = tutBody
+
+    local tutClose = self:CreateClassicButton(tutPanel, 100, 24, "Got it")
+    tutClose:SetPoint("BOTTOM", tutPanel, "BOTTOM", 0, 16)
+    tutClose:SetScript("OnClick", function()
+        tutPanel:Hide()
+    end)
+    f.tutorialPanel = tutPanel
+
     -- Keyboard handling & 40% out-of-window transparency
     local curAlpha = 0.90
     f:EnableKeyboard(false)
@@ -585,7 +623,9 @@ function TG:BuildMainFrame()
     end)
     f:SetScript("OnKeyDown", function(self, key)
         if key == "ESCAPE" then
-            if libPanel:IsShown() then
+            if f.tutorialPanel and f.tutorialPanel:IsShown() then
+                f.tutorialPanel:Hide()
+            elseif libPanel:IsShown() then
                 libPanel:Hide()
             else
                 TG.dismissedThisFlight = true
@@ -824,12 +864,28 @@ end
 
 function TG:ToggleLibrary()
     local f = self:BuildMainFrame()
+    if f.tutorialPanel then f.tutorialPanel:Hide() end
     if f.libPanel:IsShown() then
         f.libPanel:Hide()
     else
         self:SaveCurrentGame()
         self:RefreshLibraryUI()
         f.libPanel:Show()
+    end
+end
+
+function TG:ToggleTutorial()
+    local f = self:BuildMainFrame()
+    if not self.activeGame or not self.activeGame.tutorial then
+        return
+    end
+    if f.tutorialPanel:IsShown() then
+        f.tutorialPanel:Hide()
+    else
+        f.libPanel:Hide()
+        f.tutorialPanel.title:SetText(self.activeGame.name .. " - How to Play")
+        f.tutorialPanel.body:SetText(self.activeGame.tutorial)
+        f.tutorialPanel:Show()
     end
 end
 
@@ -841,6 +897,7 @@ function TG:LoadGame(gameId)
 
     local f = self:BuildMainFrame()
     f.libPanel:Hide()
+    if f.tutorialPanel then f.tutorialPanel:Hide() end
 
     if self.activeGame and self.activeGame ~= game then
         if self.activeGame.OnHide then
@@ -854,6 +911,11 @@ function TG:LoadGame(gameId)
 
     self.activeGame = game
     f.titleText:SetText(game.name)
+    if game.tutorial then
+        f.tutorialBtn:Show()
+    else
+        f.tutorialBtn:Hide()
+    end
     self:SetStatusText("")
 
     if not game.frame then

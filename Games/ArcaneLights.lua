@@ -8,6 +8,9 @@ local game = {
     id = "arcane_lights",
     name = "Arcane Lights",
     description = "Toggle runes and their neighbors to turn all lights off.",
+    tutorial = "Turn off every glowing blue rune on the 5x5 board.\n\n" ..
+               "• Clicking a rune toggles that rune AND its 4 orthogonal neighbors (up, down, left, right).\n" ..
+               "• Every generated puzzle is guaranteed solvable!",
 }
 
 local state = {

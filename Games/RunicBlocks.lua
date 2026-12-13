@@ -71,6 +71,11 @@ local game = {
     id = "runic_blocks",
     name = "Runic Blocks",
     description = "Stack falling rune blocks and clear full lines.",
+    tutorial = "Arrange falling rune blocks to complete full horizontal lines.\n\n" ..
+               "Controls (hover window):\n" ..
+               "• A/D or Left/Right: Move  |  W or Up: Rotate\n" ..
+               "• S or Down: Soft Drop     |  Space: Hard Drop\n" ..
+               "• P: Pause / Resume",
 }
 
 local state = {

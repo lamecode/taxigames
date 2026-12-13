@@ -21,6 +21,10 @@ local game = {
     id = "bubble_shooter",
     name = "Bubble Shooter",
     description = "Aim and shoot colored bubbles to pop clusters of 3+.",
+    tutorial = "Aim with your mouse and Left-Click to launch the bottom ball.\n\n" ..
+               "• Match 3 or more balls of the same color to pop them.\n" ..
+               "• Balls can bounce off the left and right walls.\n" ..
+               "• Any floating balls disconnected from the ceiling drop for bonus points!",
 }
 
 local state = {

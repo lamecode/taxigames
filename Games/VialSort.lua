@@ -17,6 +17,12 @@ local game = {
     id = "vial_sort",
     name = "Vial Sort",
     description = "Pour colored fluids between vials until each vial holds one color.",
+    tutorial = "Sort all colored fluids so each filled vial contains only 1 color.\n\n" ..
+               "Rules:\n" ..
+               "• You can only pour into an empty vial, or onto the same top color if there is room.\n" ..
+               "• All matching contiguous top layers pour together.\n\n" ..
+               "Controls:\n" ..
+               "• Click a vial to lift it, then click another vial to pour. Use Undo if stuck!",
 }
 
 local state = {

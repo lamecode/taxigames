@@ -22,6 +22,13 @@ local game = {
     id = "astro_shooter",
     name = "Astro Shooter",
     description = "Arcade space shooter with enemy tiers, UFOs, and powerups.",
+    tutorial = "Blast incoming alien waves before they reach the bottom!\n\n" ..
+               "Controls:\n" ..
+               "• Hold A/D or Left/Right (or buttons) to glide\n" ..
+               "• Hold Space (or FIRE) to shoot continuously\n\n" ..
+               "Powerups:\n" ..
+               "• [T] Triple Shot  |  [R] Rapid Fire  |  [+] Energy Shield\n" ..
+               "• Bonus Gold UFOs always drop a powerup!",
 }
 
 local state = {

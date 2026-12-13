@@ -23,6 +23,13 @@ local game = {
     id = "howldoku",
     name = "Howldoku",
     description = "1 wolf per row, column & color region. Wolves cannot touch!",
+    tutorial = "Place 1 wolf in every row, column, and colored region (7 total).\n\n" ..
+               "Rules:\n" ..
+               "• Each row, column, and colored territory holds exactly 1 wolf.\n" ..
+               "• Wolves cannot touch each other horizontally, vertically, or diagonally!\n\n" ..
+               "Controls:\n" ..
+               "• Left-click: Cycle Empty -> X (mark impossible) -> Wolf\n" ..
+               "• Right-click: Place or remove a Wolf directly.",
 }
 
 -- marks[r][c]: 0 = empty, 1 = X, 2 = Wolf
