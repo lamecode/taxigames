@@ -19,3 +19,10 @@ Games\Serpent.lua
 Games\ArcaneLights.lua
 Games\LeylineUntangle.lua
 Games\RuneMatch.lua
+Games\Howldoku.lua
+Games\Sudoku.lua
+Games\Tonks.lua
+Games\BubbleShooter.lua
+Games\AstroShooter.lua
+Games\Chess.lua
+Games\VialSort.lua

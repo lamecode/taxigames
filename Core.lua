@@ -108,10 +108,17 @@ function TG:InitDB()
     if TaxiGamesDB.colorblind == nil then
         TaxiGamesDB.colorblind = false
     end
+    if TaxiGamesDB.welcomeShown == nil then
+        TaxiGamesDB.welcomeShown = false
+    end
 end
 
 function TG:IsGameHidden(gameId)
     return TaxiGamesDB and TaxiGamesDB.hiddenGames and TaxiGamesDB.hiddenGames[gameId] == true
+end
+
+function TG:IsGameFavorite(gameId)
+    return TaxiGamesDB and TaxiGamesDB.favoriteGame == gameId
 end
 
 function TG:IsColorblind()
@@ -269,13 +276,21 @@ function TG:BuildMainFrame()
     headerTitle:SetPoint("TOP", headerTex, "TOP", 0, -14)
     headerTitle:SetText("TaxiGames")
 
-    -- Custom Close button
+    -- Custom Close button + Help (?) button
     local closeBtn = self:CreateClassicButton(f, 22, 22, "X")
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -12)
     closeBtn:SetScript("OnClick", function()
         TG.dismissedThisFlight = true
         TG:SaveCurrentGame()
         f:Hide()
+    end)
+
+    local helpBtn = self:CreateClassicButton(f, 22, 22, "?")
+    helpBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+    helpBtn:SetScript("OnClick", function()
+        if f.welcomePanel then
+            f.welcomePanel:Show()
+        end
     end)
 
     -- Title bar (active game name + action buttons)
@@ -442,13 +457,116 @@ function TG:BuildMainFrame()
     libPanel.buttons = {}
     f.libPanel = libPanel
 
-    -- Keyboard handling when hovered
+    -- First-time Welcome Screen overlay (animated flight preview)
+    local welcomePanel = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    welcomePanel:SetAllPoints(content)
+    welcomePanel:SetFrameLevel(content:GetFrameLevel() + 30)
+    welcomePanel:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    welcomePanel:SetBackdropBorderColor(0.95, 0.80, 0.35, 1)
+    welcomePanel:Hide()
+
+    local wTitle = welcomePanel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    wTitle:SetPoint("TOP", welcomePanel, "TOP", 0, -18)
+    wTitle:SetText("Welcome to TaxiGames!")
+
+    local wSub = welcomePanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    wSub:SetPoint("TOP", wTitle, "BOTTOM", 0, -6)
+    wSub:SetText("Turn long flight paths into minigame breaks.")
+
+    -- Animated flight diagram box
+    local animBox = CreateFrame("Frame", nil, welcomePanel, "BackdropTemplate")
+    animBox:SetSize(340, 120)
+    animBox:SetPoint("TOP", wSub, "BOTTOM", 0, -14)
+    animBox:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize = 12,
+    })
+    animBox:SetBackdropColor(0.05, 0.06, 0.09, 0.95)
+    animBox:SetBackdropBorderColor(0.65, 0.55, 0.28, 0.9)
+
+    local startTex = animBox:CreateTexture(nil, "ARTWORK")
+    startTex:SetSize(44, 44)
+    startTex:SetPoint("LEFT", animBox, "LEFT", 20, 8)
+    startTex:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\welcome_start.png")
+
+    local endTex = animBox:CreateTexture(nil, "ARTWORK")
+    endTex:SetSize(44, 44)
+    endTex:SetPoint("RIGHT", animBox, "RIGHT", -20, 8)
+    endTex:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\welcome_end.png")
+
+    local flightLine = animBox:CreateTexture(nil, "BORDER")
+    flightLine:SetColorTexture(0.95, 0.80, 0.30, 0.55)
+    flightLine:SetHeight(2)
+    flightLine:SetPoint("LEFT", startTex, "RIGHT", 4, 0)
+    flightLine:SetPoint("RIGHT", endTex, "LEFT", -4, 0)
+
+    local gryphonTex = animBox:CreateTexture(nil, "OVERLAY")
+    gryphonTex:SetSize(38, 38)
+    gryphonTex:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\welcome_gryphon.png")
+
+    local animStatus = animBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    animStatus:SetPoint("BOTTOM", animBox, "BOTTOM", 0, 10)
+    animStatus:SetText("|cff55ee77Game Window Active!|r")
+
+    local wTimer = 0
+    welcomePanel:SetScript("OnUpdate", function(_, elapsed)
+        wTimer = (wTimer + elapsed) % 2.8
+        local p = wTimer / 2.8
+        local x = -96 + 192 * p
+        local y = 8 + math.sin(p * math.pi) * 16
+        gryphonTex:ClearAllPoints()
+        gryphonTex:SetPoint("CENTER", animBox, "CENTER", x, y)
+        if p > 0.10 and p < 0.90 then
+            animStatus:SetText("|cff55ee77In Flight -> Game Window Active!|r")
+            animBox:SetBackdropBorderColor(0.32, 0.85, 0.45, 0.95)
+        else
+            animStatus:SetText("|cffffcc33Landed -> Progress Saved!|r")
+            animBox:SetBackdropBorderColor(0.75, 0.62, 0.28, 0.9)
+        end
+    end)
+
+    local infoText = welcomePanel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    infoText:SetWidth(340)
+    infoText:SetJustifyH("LEFT")
+    infoText:SetPoint("TOP", animBox, "BOTTOM", 0, -16)
+    infoText:SetText(
+        "|cffffcc33• Auto-Open & Auto-Save:|r Opens when you fly, saves when you land.\n\n" ..
+        "|cffffcc33• Favorite & Hide:|r Star a favorite game in Games Library to always open it on flights, or hide games you don't want.\n\n" ..
+        "|cffffcc33• Hover for Keyboard:|r Hover over the window to use keyboard controls; move away to fade to 40% visibility."
+    )
+
+    local gotItBtn = self:CreateClassicButton(welcomePanel, 140, 26, "Got it, Let's Play!")
+    gotItBtn:SetPoint("BOTTOM", welcomePanel, "BOTTOM", 0, 16)
+    gotItBtn:SetScript("OnClick", function()
+        TG:InitDB()
+        TaxiGamesDB.welcomeShown = true
+        welcomePanel:Hide()
+    end)
+    f.welcomePanel = welcomePanel
+
+    -- Keyboard handling & 40% out-of-window transparency
+    local curAlpha = 0.90
     f:EnableKeyboard(false)
     f:SetScript("OnEnter", function(self)
         self:EnableKeyboard(true)
     end)
-    f:SetScript("OnUpdate", function(self)
+    f:SetScript("OnUpdate", function(self, elapsed)
         local over = self:IsMouseOver()
+        local targetAlpha = over and 0.90 or 0.40
+        if math.abs(curAlpha - targetAlpha) > 0.01 then
+            curAlpha = curAlpha + (targetAlpha - curAlpha) * math.min(1, elapsed * 10)
+            self:SetAlpha(curAlpha)
+        elseif curAlpha ~= targetAlpha then
+            curAlpha = targetAlpha
+            self:SetAlpha(curAlpha)
+        end
+
         if over and not self:IsKeyboardEnabled() then
             self:EnableKeyboard(true)
             f.hintText:SetText("|cff55ee77Keyboard Controls Active|r  |cffbbbbbb(Progress saves automatically)|r")
@@ -544,37 +662,66 @@ function TG:RefreshLibraryUI()
         btn:Hide()
     end
 
-    local yOffset = -46
+    local cols = 4
+    local tileW = 88
+    local tileH = 80
+    local gap = 6
+    local startX = (CONTENT_WIDTH - (cols * tileW + (cols - 1) * gap)) / 2
+    local startY = -44
+
     for i, game in ipairs(self.games) do
         local btn = libPanel.buttons[i]
         if not btn then
             btn = CreateFrame("Button", nil, libPanel, "BackdropTemplate")
-            btn:SetSize(CONTENT_WIDTH - 36, 35)
+            btn:SetSize(tileW, tileH)
             btn:SetBackdrop({
                 bgFile = "Interface\\Buttons\\WHITE8X8",
                 edgeFile = "Interface\\Buttons\\WHITE8X8",
                 edgeSize = 1,
             })
-            btn.title = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            btn.title:SetPoint("TOPLEFT", btn, "TOPLEFT", 10, -4)
 
-            btn.desc = btn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-            btn.desc:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 10, 4)
-            btn.desc:SetTextColor(0.75, 0.78, 0.85)
+            local icon = btn:CreateTexture(nil, "ARTWORK")
+            icon:SetSize(36, 36)
+            icon:SetPoint("TOP", btn, "TOP", 0, -14)
+            btn.icon = icon
 
-            local hideBtn = self:CreateFlatButton(btn, 46, 22, "Hide", { 0.24, 0.18, 0.20 })
-            hideBtn:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+            local title = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            title:SetPoint("TOP", icon, "BOTTOM", 0, -3)
+            title:SetWidth(tileW - 8)
+            title:SetWordWrap(false)
+            btn.title = title
+
+            local badge = btn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+            badge:SetPoint("BOTTOM", btn, "BOTTOM", 0, 3)
+            btn.badge = badge
+
+            local favBtn = self:CreateFlatButton(btn, 20, 15, "*", { 0.16, 0.16, 0.22 })
+            favBtn:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+            btn.favBtn = favBtn
+
+            local hideBtn = self:CreateFlatButton(btn, 22, 15, "H", { 0.22, 0.16, 0.18 })
+            hideBtn:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -2, -2)
             btn.hideBtn = hideBtn
-
-            btn.badge = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            btn.badge:SetPoint("RIGHT", hideBtn, "LEFT", -8, 0)
 
             btn:SetScript("OnEnter", function(self)
                 self:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(self.gameName or "")
+                if self.gameDesc then
+                    GameTooltip:AddLine(self.gameDesc, 1, 1, 1, true)
+                end
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Click tile: Play game", 0.7, 0.9, 1)
+                GameTooltip:AddLine("Top-left [*]: Set/unset Favorite", 1, 0.82, 0)
+                GameTooltip:AddLine("Top-right [H/S]: Hide/Show in random rotation", 0.8, 0.8, 0.8)
+                GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function(self)
+                GameTooltip:Hide()
                 if TG.activeGame and TG.activeGame.id == self.gameId then
                     self:SetBackdropBorderColor(0.35, 0.75, 0.95, 1)
+                elseif TG:IsGameFavorite(self.gameId) then
+                    self:SetBackdropBorderColor(0.95, 0.78, 0.22, 1)
                 else
                     self:SetBackdropBorderColor(0.35, 0.38, 0.48, 0.9)
                 end
@@ -582,27 +729,53 @@ function TG:RefreshLibraryUI()
             libPanel.buttons[i] = btn
         end
 
+        local col = (i - 1) % cols
+        local row = math.floor((i - 1) / cols)
+        local x = startX + col * (tileW + gap)
+        local y = startY - row * (tileH + gap)
+
         btn.gameId = game.id
+        btn.gameName = game.name
+        btn.gameDesc = game.description
         btn:ClearAllPoints()
-        btn:SetPoint("TOP", libPanel, "TOP", 0, yOffset)
+        btn:SetPoint("TOPLEFT", libPanel, "TOPLEFT", x, y)
+        btn.icon:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\lib_" .. game.id .. ".png")
         btn.title:SetText(game.name)
-        btn.desc:SetText(game.description or "")
 
         local isCurrent = (self.activeGame and self.activeGame.id == game.id)
         local hasSave = self:HasSavedProgress(game.id)
         local isHidden = self:IsGameHidden(game.id)
+        local isFav = self:IsGameFavorite(game.id)
+
+        if isFav then
+            btn.favBtn:SetBackdropColor(0.55, 0.42, 0.10, 0.95)
+            btn.favBtn.label:SetTextColor(1.0, 0.92, 0.35)
+        else
+            btn.favBtn:SetBackdropColor(0.16, 0.16, 0.22, 0.95)
+            btn.favBtn.label:SetTextColor(0.65, 0.65, 0.70)
+        end
 
         if isHidden then
-            btn.title:SetText(game.name .. " |cff888888(Hidden)|r")
-            btn.desc:SetTextColor(0.45, 0.48, 0.54)
-            btn.hideBtn.label:SetText("Show")
-            btn.hideBtn:SetBackdropColor(0.32, 0.16, 0.16, 0.95)
+            btn.title:SetTextColor(0.50, 0.52, 0.56)
+            btn.icon:SetAlpha(0.45)
+            btn.hideBtn.label:SetText("S")
+            btn.hideBtn:SetBackdropColor(0.38, 0.16, 0.16, 0.95)
         else
-            btn.title:SetText(game.name)
-            btn.desc:SetTextColor(0.75, 0.78, 0.85)
-            btn.hideBtn.label:SetText("Hide")
+            btn.title:SetTextColor(1.0, 0.85, 0.30)
+            btn.icon:SetAlpha(1.0)
+            btn.hideBtn.label:SetText("H")
             btn.hideBtn:SetBackdropColor(0.18, 0.20, 0.26, 0.95)
         end
+
+        btn.favBtn:SetScript("OnClick", function()
+            TG:InitDB()
+            if TaxiGamesDB.favoriteGame == game.id then
+                TaxiGamesDB.favoriteGame = nil
+            else
+                TaxiGamesDB.favoriteGame = game.id
+            end
+            TG:RefreshLibraryUI()
+        end)
 
         btn.hideBtn:SetScript("OnClick", function()
             TG:InitDB()
@@ -614,10 +787,14 @@ function TG:RefreshLibraryUI()
             btn:SetBackdropColor(0.14, 0.22, 0.34, 0.95)
             btn:SetBackdropBorderColor(0.35, 0.75, 0.95, 1)
             btn.badge:SetText("|cff55ccffPlaying|r")
+        elseif isFav then
+            btn:SetBackdropColor(0.18, 0.15, 0.10, 0.95)
+            btn:SetBackdropBorderColor(0.95, 0.78, 0.22, 1)
+            btn.badge:SetText(hasSave and "|cff66ee77Saved|r" or "|cffffcc33Fav|r")
         elseif isHidden then
             btn:SetBackdropColor(0.08, 0.09, 0.12, 0.95)
             btn:SetBackdropBorderColor(0.25, 0.27, 0.34, 0.9)
-            btn.badge:SetText("")
+            btn.badge:SetText("|cff888888Hidden|r")
         elseif hasSave then
             btn:SetBackdropColor(0.14, 0.16, 0.22, 0.95)
             btn:SetBackdropBorderColor(0.35, 0.38, 0.48, 0.9)
@@ -634,7 +811,6 @@ function TG:RefreshLibraryUI()
         end)
 
         btn:Show()
-        yOffset = yOffset - 38
     end
 end
 
@@ -725,7 +901,13 @@ end
 function TG:OpenPopup(randomGame)
     local f = self:BuildMainFrame()
     f:Show()
-    if randomGame or not self.activeGame then
+    self:InitDB()
+    if not TaxiGamesDB.welcomeShown and f.welcomePanel then
+        f.welcomePanel:Show()
+    end
+    if randomGame and TaxiGamesDB.favoriteGame and self.gamesById[TaxiGamesDB.favoriteGame] then
+        self:LoadGame(TaxiGamesDB.favoriteGame)
+    elseif randomGame or not self.activeGame then
         self:SwitchToRandomGame(false)
     else
         self:LoadGame(self.activeGame.id)
