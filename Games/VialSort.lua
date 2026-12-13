@@ -3,6 +3,7 @@ local _, TG = ...
 local NUM_VIALS = 7
 local NUM_COLORS = 5
 local CAPACITY = 4
+local LAYER_H = 23
 
 local FLUID_COLORS = {
     [1] = { 0.92, 0.25, 0.25 }, -- Crimson
@@ -27,7 +28,8 @@ local state = {
 
 local undoStack = {}
 local selectedVial = nil
-local pourAnim = nil -- { fromIdx, toIdx, color, t }
+local vialLift = { 0, 0, 0, 0, 0, 0, 0 }
+local pourAnim = nil -- { fromIdx, toIdx, color, count, oldFromTop, oldToTop, t, duration }
 local vialFrames = {}
 local ui = {}
 
@@ -84,7 +86,6 @@ local function GenerateLevel()
         end
         vials[6] = {}
         vials[7] = {}
-        -- Ensure not already solved
         local alreadySolved = true
         for i = 1, NUM_COLORS do
             if not IsVialSolved(vials[i]) then
@@ -101,9 +102,9 @@ end
 
 local function VialCenter(i)
     if i <= 4 then
-        return 62 + (i - 1) * 90, -110
+        return 62 + (i - 1) * 90, -108
     else
-        return 107 + (i - 5) * 90, -255
+        return 107 + (i - 5) * 90, -254
     end
 end
 
@@ -114,31 +115,98 @@ local function Render()
         local vf = vialFrames[i]
         local v = state.vials[i]
         local x, y = VialCenter(i)
-        local lift = (selectedVial == i) and 12 or 0
+        local lift = vialLift[i] or 0
+
+        if pourAnim and pourAnim.fromIdx == i then
+            local tx, ty = VialCenter(pourAnim.toIdx)
+            local dirSide = (x <= tx) and -28 or 28
+            local p = pourAnim.t
+            local moveFrac
+            if p < 0.28 then
+                moveFrac = p / 0.28
+            elseif p <= 0.76 then
+                moveFrac = 1
+            else
+                moveFrac = 1 - (p - 0.76) / 0.24
+            end
+            local ease = moveFrac * (2 - moveFrac)
+            x = x + ((tx + dirSide) - x) * ease
+            y = y + ((ty + 74) - y) * ease
+            lift = 0
+        end
 
         vf:ClearAllPoints()
         vf:SetPoint("CENTER", ui.board, "TOPLEFT", x, y + lift)
 
         local solvedNonEmpty = (#v == CAPACITY and IsVialSolved(v))
         if selectedVial == i then
-            vf:SetBackdropBorderColor(1, 0.92, 0.30, 1)
+            vf.body:SetBackdropBorderColor(1, 0.92, 0.30, 1)
+            vf.rim:SetBackdropBorderColor(1, 0.92, 0.30, 1)
         elseif solvedNonEmpty then
-            vf:SetBackdropBorderColor(0.35, 0.92, 0.55, 1)
+            vf.body:SetBackdropBorderColor(0.35, 0.92, 0.55, 1)
+            vf.rim:SetBackdropBorderColor(0.35, 0.92, 0.55, 1)
         else
-            vf:SetBackdropBorderColor(0.55, 0.60, 0.70, 0.95)
+            vf.body:SetBackdropBorderColor(0.60, 0.68, 0.78, 0.95)
+            vf.rim:SetBackdropBorderColor(0.60, 0.68, 0.78, 0.95)
+        end
+
+        if solvedNonEmpty then
+            vf.cork:Show()
+        else
+            vf.cork:Hide()
+        end
+
+        -- Fluid layers (with smooth drain/fill during pourAnim)
+        local pourFrac = 0
+        if pourAnim then
+            if pourAnim.t < 0.28 then
+                pourFrac = 0
+            elseif pourAnim.t <= 0.76 then
+                pourFrac = (pourAnim.t - 0.28) / 0.48
+            else
+                pourFrac = 1
+            end
         end
 
         for layer = 1, CAPACITY do
             local tex = vf.layers[layer]
             local colIdx = v[layer]
-            if colIdx then
+            local h = LAYER_H
+
+            if pourAnim and pourAnim.fromIdx == i and layer > #v and layer <= #v + pourAnim.count then
+                -- Draining from source vial
+                colIdx = pourAnim.color
+                h = LAYER_H * (1 - pourFrac)
+            elseif pourAnim and pourAnim.toIdx == i and layer > (#v - pourAnim.count) and layer <= #v then
+                -- Filling into target vial
+                h = LAYER_H * pourFrac
+            end
+
+            if colIdx and h > 1 then
                 local col = FLUID_COLORS[colIdx]
-                tex:SetColorTexture(col[1], col[2], col[3], 0.95)
+                tex:SetHeight(h)
+                tex:SetColorTexture(col[1], col[2], col[3], 0.92)
                 tex:Show()
             else
                 tex:Hide()
             end
         end
+    end
+
+    -- Pouring stream line
+    if pourAnim and pourAnim.t >= 0.28 and pourAnim.t <= 0.76 then
+        local fx, fy = VialCenter(pourAnim.fromIdx)
+        local tx, ty = VialCenter(pourAnim.toIdx)
+        local dirSide = (fx <= tx) and -28 or 28
+        local lipX = tx + dirSide * 0.4
+        local lipY = ty + 70
+        local col = FLUID_COLORS[pourAnim.color]
+        ui.streamLine:SetStartPoint("TOPLEFT", ui.board, lipX, lipY)
+        ui.streamLine:SetEndPoint("TOPLEFT", ui.board, tx, ty + 20)
+        ui.streamLine:SetColorTexture(col[1], col[2], col[3], 0.95)
+        ui.streamLine:Show()
+    else
+        ui.streamLine:Hide()
     end
 
     local wasWon = state.won
@@ -172,18 +240,17 @@ local function DoPour(fromIdx, toIdx)
     local src = state.vials[fromIdx]
     local dst = state.vials[toIdx]
     local color = src[#src]
+    local count = 0
     while #src > 0 and #dst < CAPACITY and src[#src] == color do
         table.remove(src)
         table.insert(dst, color)
+        count = count + 1
     end
     state.moves = state.moves + 1
     selectedVial = nil
 
     if game.frame and game.frame:IsShown() then
-        pourAnim = { fromIdx = fromIdx, toIdx = toIdx, color = color, t = 0 }
-        local col = FLUID_COLORS[color]
-        ui.dropTex:SetColorTexture(col[1], col[2], col[3], 1)
-        ui.dropTex:Show()
+        pourAnim = { fromIdx = fromIdx, toIdx = toIdx, color = color, count = count, t = 0, duration = 0.42 }
     end
     Render()
 end
@@ -229,36 +296,81 @@ function game:Create(parent)
     board:SetBackdropBorderColor(0.32, 0.35, 0.44, 1)
     ui.board = board
 
+    local streamLine = board:CreateLine(nil, "OVERLAY")
+    streamLine:SetThickness(5)
+    streamLine:Hide()
+    ui.streamLine = streamLine
+
     for i = 1, NUM_VIALS do
-        local vf = CreateFrame("Button", nil, board, "BackdropTemplate")
-        vf:SetSize(46, 114)
-        vf:SetBackdrop({
+        local vf = CreateFrame("Button", nil, board)
+        vf:SetSize(52, 118)
+
+        -- Flared glass rim
+        local rim = CreateFrame("Frame", nil, vf, "BackdropTemplate")
+        rim:SetSize(48, 8)
+        rim:SetPoint("TOP", vf, "TOP", 0, -8)
+        rim:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        rim:SetBackdropColor(0.16, 0.20, 0.26, 0.90)
+        rim:SetBackdropBorderColor(0.60, 0.68, 0.78, 0.95)
+        vf.rim = rim
+
+        -- Cork stopper (shown when vial is solved)
+        local cork = CreateFrame("Frame", nil, vf, "BackdropTemplate")
+        cork:SetSize(28, 10)
+        cork:SetPoint("BOTTOM", rim, "TOP", 0, -1)
+        cork:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Buttons\\WHITE8X8",
+            edgeSize = 1,
+        })
+        cork:SetBackdropColor(0.58, 0.40, 0.22, 1)
+        cork:SetBackdropBorderColor(0.35, 0.22, 0.10, 1)
+        cork:Hide()
+        vf.cork = cork
+
+        -- Main glass tube body
+        local body = CreateFrame("Frame", nil, vf, "BackdropTemplate")
+        body:SetSize(42, 102)
+        body:SetPoint("TOP", rim, "BOTTOM", 0, 1)
+        body:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8X8",
             edgeFile = "Interface\\Buttons\\WHITE8X8",
             edgeSize = 2,
         })
-        vf:SetBackdropColor(0.09, 0.11, 0.15, 0.9)
+        body:SetBackdropColor(0.08, 0.11, 0.16, 0.80)
+        body:SetBackdropBorderColor(0.60, 0.68, 0.78, 0.95)
+        vf.body = body
+
+        -- Seamless fluid layers
         vf.layers = {}
         for layer = 1, CAPACITY do
-            local tex = vf:CreateTexture(nil, "ARTWORK")
-            tex:SetSize(38, 24)
-            tex:SetPoint("BOTTOM", vf, "BOTTOM", 0, 5 + (layer - 1) * 26)
+            local tex = body:CreateTexture(nil, "ARTWORK")
+            tex:SetWidth(36)
+            tex:SetHeight(LAYER_H)
+            tex:SetPoint("BOTTOM", body, "BOTTOM", 0, 3 + (layer - 1) * LAYER_H)
             tex:Hide()
             vf.layers[layer] = tex
         end
+
+        -- Specular glass sheen on left edge
+        local sheen = body:CreateTexture(nil, "OVERLAY")
+        sheen:SetWidth(4)
+        sheen:SetPoint("TOPLEFT", body, "TOPLEFT", 5, -5)
+        sheen:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", 5, 5)
+        sheen:SetColorTexture(1, 1, 1, 0.18)
+
         vf:SetScript("OnClick", function() OnVialClick(i) end)
         vialFrames[i] = vf
     end
 
-    local dropTex = board:CreateTexture(nil, "OVERLAY")
-    dropTex:SetSize(18, 18)
-    dropTex:Hide()
-    ui.dropTex = dropTex
-
     local undoBtn = TG:CreateFlatButton(f, 84, 24, "Undo")
     undoBtn:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -12)
     undoBtn:SetScript("OnClick", function()
-        if #undoStack > 0 and not state.won then
+        if #undoStack > 0 and not state.won and not pourAnim then
             state.vials = table.remove(undoStack)
             state.moves = math.max(0, state.moves - 1)
             selectedVial = nil
@@ -269,6 +381,7 @@ function game:Create(parent)
     local nextBtn = TG:CreateFlatButton(f, 106, 24, "Next Level >", { 0.18, 0.42, 0.24 })
     nextBtn:SetPoint("TOPRIGHT", board, "BOTTOMRIGHT", 0, -12)
     nextBtn:SetScript("OnClick", function()
+        pourAnim = nil
         state.level = state.level + 1
         state.moves = 0
         state.won = false
@@ -285,18 +398,28 @@ function game:Create(parent)
     tip:SetText("Click a vial, then click another to pour matching top colors.")
 
     f:SetScript("OnUpdate", function(_, elapsed)
-        if not pourAnim then return end
-        pourAnim.t = pourAnim.t + elapsed
-        local p = pourAnim.t / 0.18
-        if p >= 1 then
-            pourAnim = nil
-            ui.dropTex:Hide()
-        else
-            local x1, y1 = VialCenter(pourAnim.fromIdx)
-            local x2, y2 = VialCenter(pourAnim.toIdx)
-            local arc = math.sin(p * math.pi) * 32
-            ui.dropTex:ClearAllPoints()
-            ui.dropTex:SetPoint("CENTER", board, "TOPLEFT", x1 + (x2 - x1) * p, (y1 + 40) + (y2 - y1) * p + arc)
+        local needsRender = false
+        for i = 1, NUM_VIALS do
+            local target = (selectedVial == i) and 14 or 0
+            if math.abs(vialLift[i] - target) > 0.3 then
+                vialLift[i] = vialLift[i] + (target - vialLift[i]) * math.min(1, elapsed * 16)
+                needsRender = true
+            elseif vialLift[i] ~= target then
+                vialLift[i] = target
+                needsRender = true
+            end
+        end
+
+        if pourAnim then
+            pourAnim.t = pourAnim.t + (elapsed / pourAnim.duration)
+            if pourAnim.t >= 1 then
+                pourAnim = nil
+            end
+            needsRender = true
+        end
+
+        if needsRender then
+            Render()
         end
     end)
 
@@ -305,8 +428,8 @@ end
 
 function game:Reset()
     pourAnim = nil
-    if ui.dropTex then ui.dropTex:Hide() end
     selectedVial = nil
+    vialLift = { 0, 0, 0, 0, 0, 0, 0 }
     undoStack = {}
     state.level = 1
     state.moves = 0
@@ -317,8 +440,8 @@ end
 
 function game:LoadState(saved)
     pourAnim = nil
-    if ui.dropTex then ui.dropTex:Hide() end
     selectedVial = nil
+    vialLift = { 0, 0, 0, 0, 0, 0, 0 }
     undoStack = {}
     if saved and saved.vials then
         state.vials = saved.vials
@@ -332,6 +455,7 @@ function game:LoadState(saved)
 end
 
 function game:SaveState()
+    pourAnim = nil
     return {
         inProgress = not state.won,
         vials = TG.DeepCopy(state.vials),
