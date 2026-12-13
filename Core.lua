@@ -1013,10 +1013,12 @@ end
 
 -- Minimap Icon
 local function UpdateMinimapButtonPos(btn)
+    if not btn or not Minimap then return end
     TG:InitDB()
     local angle = TaxiGamesDB.minimap.angle or 220
     local rad = math.rad(angle)
-    local radius = 80
+    local w = Minimap:GetWidth() or 0
+    local radius = (w > 40) and ((w / 2) + 8) or 106
     btn:ClearAllPoints()
     btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
 end
@@ -1177,9 +1179,17 @@ watcher:SetScript("OnEvent", function(self, event, arg1)
     elseif event == "PLAYER_LOGOUT" then
         TG:SaveCurrentGame()
     elseif event == "TAXIMAP_CLOSED" or event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_ENTERING_WORLD" and TG.minimapButton then
+            UpdateMinimapButtonPos(TG.minimapButton)
+        end
         CheckTaxiState()
         if C_Timer and C_Timer.After then
-            C_Timer.After(0.25, CheckTaxiState)
+            C_Timer.After(0.25, function()
+                CheckTaxiState()
+                if TG.minimapButton then
+                    UpdateMinimapButtonPos(TG.minimapButton)
+                end
+            end)
             if event == "PLAYER_ENTERING_WORLD" then
                 TG:InitDB()
                 if not TaxiGamesDB.welcomeShown then
