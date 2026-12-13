@@ -573,6 +573,9 @@ function TG:BuildMainFrame()
             f.hintBar:SetBackdropBorderColor(0.32, 0.85, 0.45, 0.85)
         elseif not over and self:IsKeyboardEnabled() then
             self:EnableKeyboard(false)
+            if TG.activeGame and TG.activeGame.OnClearKeys then
+                TG.activeGame:OnClearKeys()
+            end
             f.hintText:SetText("|cffffcc33Hover window to enable keyboard controls|r  |cffbbbbbb(Auto-saves)|r")
             f.hintBar:SetBackdropBorderColor(0.75, 0.62, 0.28, 0.75)
             if not InCombatLockdown() then
@@ -608,6 +611,11 @@ function TG:BuildMainFrame()
         end
         if not InCombatLockdown() then
             self:SetPropagateKeyboardInput(not handled)
+        end
+    end)
+    f:SetScript("OnKeyUp", function(self, key)
+        if TG.activeGame and TG.activeGame.OnKeyUp then
+            TG.activeGame:OnKeyUp(key)
         end
     end)
 

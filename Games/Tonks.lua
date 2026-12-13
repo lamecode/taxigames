@@ -24,7 +24,9 @@ local state = {
 
 local bullets = {}
 local explosions = {}
-local heldMove = nil
+local heldStack = {}
+local heldBtnDir = nil
+local playerAngle = 0
 local fireCooldown = 0
 local ui = {}
 local enemyFrames = {}
@@ -96,7 +98,7 @@ local function Render()
     -- Player
     ui.player:ClearAllPoints()
     ui.player:SetPoint("CENTER", ui.arena, "TOPLEFT", state.px, -state.py)
-    ui.playerTex:SetRotation(DIR_VEC[state.pdir][3])
+    ui.playerTex:SetRotation(playerAngle)
 
     -- Blocks
     for i = 1, 8 do
@@ -181,8 +183,25 @@ local function MovePlayer(dir, dist)
     local v = DIR_VEC[dir]
     local nx = math.max(14, math.min(ARENA_W - 14, state.px + v[1] * dist))
     local ny = math.max(14, math.min(ARENA_H - 14, state.py + v[2] * dist))
-    if not HitsBlock(nx, ny, TANK_SZ - 2) then
+    if not HitsBlock(nx, ny, TANK_SZ - 4) then
         state.px, state.py = nx, ny
+    else
+        -- Smooth corner slide nudge
+        for _, offset in ipairs({ -6, 6 }) do
+            if v[1] ~= 0 then
+                local sy = math.max(14, math.min(ARENA_H - 14, state.py + offset * math.min(1, dist * 0.25)))
+                if not HitsBlock(nx, sy, TANK_SZ - 4) then
+                    state.px, state.py = nx, sy
+                    return
+                end
+            else
+                local sx = math.max(14, math.min(ARENA_W - 14, state.px + offset * math.min(1, dist * 0.25)))
+                if not HitsBlock(sx, ny, TANK_SZ - 4) then
+                    state.px, state.py = sx, ny
+                    return
+                end
+            end
+        end
     end
 end
 
@@ -255,23 +274,29 @@ function game:Create(parent)
     ui.overlay = overlay
     ui.overlayText = overlayText
 
-    -- Controls below arena
+    -- Controls below arena (holdable D-pad)
+    local function BindHold(btn, dir)
+        btn:SetScript("OnMouseDown", function() heldBtnDir = dir end)
+        btn:SetScript("OnMouseUp", function() if heldBtnDir == dir then heldBtnDir = nil end end)
+        btn:SetScript("OnLeave", function() if heldBtnDir == dir then heldBtnDir = nil end end)
+    end
+
     local ctrlY = -ARENA_H - 22
     local upBtn = TG:CreateFlatButton(f, 38, 22, "^")
     upBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 66, ctrlY)
-    upBtn:SetScript("OnClick", function() if not state.paused and not state.gameOver then MovePlayer("UP", 14); Render() end end)
+    BindHold(upBtn, "UP")
 
     local downBtn = TG:CreateFlatButton(f, 38, 22, "v")
     downBtn:SetPoint("TOP", upBtn, "BOTTOM", 0, -4)
-    downBtn:SetScript("OnClick", function() if not state.paused and not state.gameOver then MovePlayer("DOWN", 14); Render() end end)
+    BindHold(downBtn, "DOWN")
 
     local leftBtn = TG:CreateFlatButton(f, 38, 22, "<")
     leftBtn:SetPoint("RIGHT", downBtn, "LEFT", -4, 0)
-    leftBtn:SetScript("OnClick", function() if not state.paused and not state.gameOver then MovePlayer("LEFT", 14); Render() end end)
+    BindHold(leftBtn, "LEFT")
 
     local rightBtn = TG:CreateFlatButton(f, 38, 22, ">")
     rightBtn:SetPoint("LEFT", downBtn, "RIGHT", 4, 0)
-    rightBtn:SetScript("OnClick", function() if not state.paused and not state.gameOver then MovePlayer("RIGHT", 14); Render() end end)
+    BindHold(rightBtn, "RIGHT")
 
     local fireBtn = TG:CreateFlatButton(f, 88, 26, "FIRE (Space)", { 0.45, 0.18, 0.18 })
     fireBtn:SetPoint("LEFT", rightBtn, "RIGHT", 22, 12)
@@ -294,10 +319,21 @@ function game:Create(parent)
 
     f:SetScript("OnUpdate", function(_, elapsed)
         if not f:IsShown() or state.gameOver or state.paused then return end
+        elapsed = math.min(elapsed, 0.05)
         fireCooldown = math.max(0, fireCooldown - elapsed)
 
-        if heldMove then
-            MovePlayer(heldMove, 115 * elapsed)
+        local activeDir = heldBtnDir or heldStack[#heldStack]
+        if activeDir then
+            MovePlayer(activeDir, 135 * elapsed)
+        end
+
+        -- Smooth rotation interpolation
+        local targetAng = DIR_VEC[state.pdir][3]
+        local diff = (targetAng - playerAngle + math.pi) % (2 * math.pi) - math.pi
+        if math.abs(diff) > 0.02 then
+            playerAngle = playerAngle + diff * math.min(1, elapsed * 18)
+        else
+            playerAngle = targetAng
         end
 
         -- Update enemies
@@ -380,6 +416,7 @@ end
 
 function game:Reset()
     state.px, state.py, state.pdir = 180, 270, "UP"
+    playerAngle = DIR_VEC[state.pdir][3]
     state.lives = 3
     state.score = 0
     state.wave = 1
@@ -387,7 +424,8 @@ function game:Reset()
     state.paused = false
     bullets = {}
     explosions = {}
-    heldMove = nil
+    heldStack = {}
+    heldBtnDir = nil
     SpawnWave()
     Render()
 end
@@ -395,11 +433,13 @@ end
 function game:LoadState(saved)
     bullets = {}
     explosions = {}
-    heldMove = nil
+    heldStack = {}
+    heldBtnDir = nil
     if saved and saved.enemies then
         state.px = saved.px or 180
         state.py = saved.py or 270
         state.pdir = saved.pdir or "UP"
+        playerAngle = DIR_VEC[state.pdir][3]
         state.lives = saved.lives or 3
         state.score = saved.score or 0
         state.wave = saved.wave or 1
@@ -424,23 +464,44 @@ function game:SaveState()
     }
 end
 
+local KEY_TO_DIR = {
+    LEFT = "LEFT", A = "LEFT",
+    RIGHT = "RIGHT", D = "RIGHT",
+    UP = "UP", W = "UP",
+    DOWN = "DOWN", S = "DOWN",
+}
+
+local function PushHeldDir(dir)
+    for i = #heldStack, 1, -1 do
+        if heldStack[i] == dir then
+            table.remove(heldStack, i)
+        end
+    end
+    table.insert(heldStack, dir)
+end
+
+local function PopHeldDir(dir)
+    for i = #heldStack, 1, -1 do
+        if heldStack[i] == dir then
+            table.remove(heldStack, i)
+        end
+    end
+end
+
+function game:OnClearKeys()
+    heldStack = {}
+    heldBtnDir = nil
+end
+
 function game:OnHide()
-    heldMove = nil
+    self:OnClearKeys()
     if not state.gameOver then state.paused = true end
 end
 
 function game:OnKeyDown(key)
-    if key == "LEFT" or key == "A" then
-        if not state.paused and not state.gameOver then MovePlayer("LEFT", 12); Render() end
-        return true
-    elseif key == "RIGHT" or key == "D" then
-        if not state.paused and not state.gameOver then MovePlayer("RIGHT", 12); Render() end
-        return true
-    elseif key == "UP" or key == "W" then
-        if not state.paused and not state.gameOver then MovePlayer("UP", 12); Render() end
-        return true
-    elseif key == "DOWN" or key == "S" then
-        if not state.paused and not state.gameOver then MovePlayer("DOWN", 12); Render() end
+    local dir = KEY_TO_DIR[key]
+    if dir then
+        PushHeldDir(dir)
         return true
     elseif key == "SPACE" then
         if not state.paused and not state.gameOver and fireCooldown <= 0 then
@@ -453,6 +514,13 @@ function game:OnKeyDown(key)
         return true
     end
     return false
+end
+
+function game:OnKeyUp(key)
+    local dir = KEY_TO_DIR[key]
+    if dir then
+        PopHeldDir(dir)
+    end
 end
 
 function game:GetStats()
