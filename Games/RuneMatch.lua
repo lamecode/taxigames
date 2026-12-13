@@ -3,7 +3,7 @@ local _, TG = ...
 local SIZE = 7
 local CELL = 44
 local GAP = 4
-local NUM_COLORS = 5
+local NUM_COLORS = 6
 
 local RUNE_STYLES = {
     [1] = { bg = { 0.85, 0.24, 0.24 }, sym = "*" }, -- Ruby
@@ -11,6 +11,7 @@ local RUNE_STYLES = {
     [3] = { bg = { 0.24, 0.80, 0.40 }, sym = "O" }, -- Emerald
     [4] = { bg = { 0.70, 0.34, 0.90 }, sym = "#" }, -- Amethyst
     [5] = { bg = { 0.92, 0.76, 0.20 }, sym = "^" }, -- Topaz
+    [6] = { bg = { 0.16, 0.36, 0.96 }, sym = "%" }, -- Cobalt
 }
 
 local GEM_ICONS = {
@@ -19,6 +20,7 @@ local GEM_ICONS = {
     [3] = "Interface\\AddOns\\TaxiGames\\assets\\gem_3.png",
     [4] = "Interface\\AddOns\\TaxiGames\\assets\\gem_4.png",
     [5] = "Interface\\AddOns\\TaxiGames\\assets\\gem_5.png",
+    [6] = "Interface\\AddOns\\TaxiGames\\assets\\gem_6.png",
 }
 
 local RACCOON_ICONS = {
@@ -27,6 +29,7 @@ local RACCOON_ICONS = {
     [3] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_3.png",
     [4] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_4.png",
     [5] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_5.png",
+    [6] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_6.png",
 }
 
 local POWER_ICONS = {
