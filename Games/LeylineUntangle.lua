@@ -28,6 +28,10 @@ local state = {
 local selectedNode = nil
 local nodeBtns = {}
 local edgeLines = {}
+local sparkFrames = {}
+local sparks = {}
+local sparkSpawnTimer = 0
+local lastCrossMap = {}
 local ui = {}
 local swapAnim = nil
 local SWAP_DURATION = 0.22
@@ -185,6 +189,7 @@ local function Render()
     end
     local n = state.numNodes
     local crossings, crossMap = CountCrossings(state.edges, state.pos, n)
+    lastCrossMap = crossMap
 
     for i = 1, MAX_EDGES do
         local line = edgeLines[i]
@@ -211,17 +216,14 @@ local function Render()
             local x, y = SlotCoords(state.pos[i], n)
             btn:ClearAllPoints()
             btn:SetPoint("CENTER", ui.board, "CENTER", x, y)
-            btn:SetSize(32, 32)
+            btn:SetSize(36, 36)
             btn.label:SetText(tostring(i))
             if selectedNode == i then
-                btn:SetBackdropColor(0.85, 0.65, 0.15, 1)
-                btn:SetBackdropBorderColor(1, 0.95, 0.5, 1)
+                btn.orb:SetVertexColor(1.0, 0.85, 0.25, 1)
             elseif crossings == 0 then
-                btn:SetBackdropColor(0.18, 0.45, 0.30, 1)
-                btn:SetBackdropBorderColor(0.4, 0.95, 0.6, 1)
+                btn.orb:SetVertexColor(0.30, 0.95, 0.55, 1)
             else
-                btn:SetBackdropColor(0.18, 0.24, 0.38, 1)
-                btn:SetBackdropBorderColor(0.45, 0.65, 0.95, 1)
+                btn.orb:SetVertexColor(0.35, 0.68, 1.0, 1)
             end
             btn:Show()
         else
@@ -323,9 +325,28 @@ function game:Create(parent)
         edgeLines[i] = line
     end
 
+    for i = 1, 4 do
+        local sp = board:CreateTexture(nil, "OVERLAY")
+        sp:SetSize(18, 18)
+        sp:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\untangle_spark.png")
+        sp:Hide()
+        sparkFrames[i] = sp
+    end
+
     for i = 1, MAX_NODES do
-        local btn = TG:CreateFlatButton(board, 32, 32, tostring(i))
+        local btn = CreateFrame("Button", nil, board)
+        btn:SetSize(36, 36)
         btn:SetFrameLevel(board:GetFrameLevel() + 4)
+        local orb = btn:CreateTexture(nil, "ARTWORK")
+        orb:SetAllPoints(btn)
+        orb:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\untangle_node.png")
+        btn.orb = orb
+        local lbl = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetPoint("CENTER")
+        lbl:SetTextColor(0.08, 0.10, 0.14)
+        lbl:SetShadowOffset(0, 0)
+        lbl:SetText(tostring(i))
+        btn.label = lbl
         btn:SetScript("OnClick", function()
             OnNodeClick(i)
         end)
@@ -363,6 +384,49 @@ function game:Create(parent)
 
     f:SetScript("OnUpdate", function(_, elapsed)
         pulseTime = pulseTime + elapsed
+
+        -- Update traveling sparks along edges
+        if #state.edges > 0 then
+            sparkSpawnTimer = sparkSpawnTimer - elapsed
+            if sparkSpawnTimer <= 0 and #sparks < 4 then
+                sparkSpawnTimer = 0.38 + math.random() * 0.35
+                local ei = math.random(1, #state.edges)
+                local rev = (math.random(1, 2) == 1)
+                table.insert(sparks, { edgeIdx = ei, t = 0, dur = 0.55, rev = rev })
+            end
+        end
+        local si = 1
+        while si <= #sparks do
+            sparks[si].t = sparks[si].t + (elapsed / sparks[si].dur)
+            if sparks[si].t >= 1 then
+                table.remove(sparks, si)
+            else
+                si = si + 1
+            end
+        end
+        for i = 1, 4 do
+            local sf = sparkFrames[i]
+            local sp = sparks[i]
+            local e = sp and state.edges[sp.edgeIdx]
+            if sp and e then
+                local x1, y1 = GetNodeRenderCoords(e[1], state.numNodes)
+                local x2, y2 = GetNodeRenderCoords(e[2], state.numNodes)
+                if sp.rev then x1, y1, x2, y2 = x2, y2, x1, y1 end
+                local x = x1 + (x2 - x1) * sp.t
+                local y = y1 + (y2 - y1) * sp.t
+                sf:ClearAllPoints()
+                sf:SetPoint("CENTER", board, "CENTER", x, y)
+                if lastCrossMap[sp.edgeIdx] then
+                    sf:SetVertexColor(1.0, 0.45, 0.25, 1)
+                else
+                    sf:SetVertexColor(0.45, 1.0, 0.85, 1)
+                end
+                sf:Show()
+            else
+                sf:Hide()
+            end
+        end
+
         if swapAnim then
             swapAnim.elapsed = swapAnim.elapsed + elapsed
             swapAnim.t = swapAnim.elapsed / SWAP_DURATION
@@ -375,11 +439,11 @@ function game:Create(parent)
         end
 
         if selectedNode and nodeBtns[selectedNode] and nodeBtns[selectedNode]:IsShown() then
-            local sz = 32 + 4 * (0.5 + 0.5 * math.sin(pulseTime * 7))
+            local sz = 36 + 5 * (0.5 + 0.5 * math.sin(pulseTime * 7))
             nodeBtns[selectedNode]:SetSize(sz, sz)
         elseif state.won then
             local p = 0.5 + 0.5 * math.sin(pulseTime * 5)
-            local sz = 32 + 3 * p
+            local sz = 36 + 4 * p
             for i = 1, state.numNodes do
                 if nodeBtns[i] and nodeBtns[i]:IsShown() then
                     nodeBtns[i]:SetSize(sz, sz)
