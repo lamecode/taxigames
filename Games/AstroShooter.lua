@@ -5,10 +5,23 @@ local ARENA_H = 310
 local SHIP_SZ = 26
 local INV_SZ = 22
 
+local INV_TYPES = {
+    dreadnought = { hp = 2, pts = 150, col = { 1.00, 0.42, 0.25 } },
+    cruiser     = { hp = 1, pts = 75,  col = { 0.85, 0.40, 1.00 } },
+    scout       = { hp = 1, pts = 50,  col = { 0.35, 0.95, 0.72 } },
+}
+
+local POWERUPS = {
+    SPREAD = { sym = "T", bg = { 0.16, 0.55, 0.85 }, label = "Triple Shot" },
+    RAPID  = { sym = "R", bg = { 0.85, 0.62, 0.14 }, label = "Rapid Fire" },
+    SHIELD = { sym = "+", bg = { 0.20, 0.78, 0.42 }, label = "Shield" },
+}
+local POWERUP_KEYS = { "SPREAD", "RAPID", "SHIELD" }
+
 local game = {
     id = "astro_shooter",
     name = "Astro Shooter",
-    description = "Classic space-invaders arcade shooter. Dodge & blast waves!",
+    description = "Arcade space shooter with enemy tiers, UFOs, and powerups.",
 }
 
 local state = {
@@ -16,22 +29,37 @@ local state = {
     score = 0,
     wave = 1,
     lives = 3,
-    invaders = {}, -- { x, y, alive }
+    invaders = {}, -- { x, y, hp, maxHp, kind, alive }
     invDir = 1,
     gameOver = false,
     paused = false,
 }
 
-local playerBolts = {}
+local playerBolts = {} -- { x, y, vx, vy }
 local enemyBolts = {}
 local explosions = {}
+local drops = {} -- { x, y, kind }
+local ufo = nil -- { x, y, dir }
+local ufoTimer = 9
+
+local spreadTimer = 0
+local rapidTimer = 0
+local shieldActive = false
+
+local heldLeft = false
+local heldRight = false
+local heldFire = false
+local btnMoveDir = 0
+local btnFire = false
 local fireCd = 0
 local enemyFireTimer = 0.8
+
 local ui = {}
 local invFrames = {}
 local pBoltFrames = {}
 local eBoltFrames = {}
 local expFrames = {}
+local dropFrames = {}
 
 local function SpawnWave()
     state.invaders = {}
@@ -39,13 +67,25 @@ local function SpawnWave()
     local rows = 4
     local cols = 7
     for r = 1, rows do
+        local kind = (r == 1) and "dreadnought" or ((r <= 3) and "cruiser" or "scout")
+        local info = INV_TYPES[kind]
         for c = 1, cols do
             table.insert(state.invaders, {
                 x = 54 + (c - 1) * 42,
-                y = 28 + (r - 1) * 30,
+                y = 34 + (r - 1) * 28,
+                hp = info.hp,
+                maxHp = info.hp,
+                kind = kind,
                 alive = true,
             })
         end
+    end
+end
+
+local function MaybeDropPowerup(x, y, guaranteed)
+    if guaranteed or math.random() < 0.22 then
+        local k = POWERUP_KEYS[math.random(1, #POWERUP_KEYS)]
+        table.insert(drops, { x = x, y = y, kind = k })
     end
 end
 
@@ -55,10 +95,32 @@ local function Render()
     ui.ship:ClearAllPoints()
     ui.ship:SetPoint("CENTER", ui.arena, "TOPLEFT", state.shipX, -(ARENA_H - 22))
 
+    if shieldActive then
+        ui.shieldRing:ClearAllPoints()
+        ui.shieldRing:SetPoint("CENTER", ui.ship, "CENTER")
+        ui.shieldRing:Show()
+    else
+        ui.shieldRing:Hide()
+    end
+
+    if ufo then
+        ui.ufo:ClearAllPoints()
+        ui.ufo:SetPoint("CENTER", ui.arena, "TOPLEFT", ufo.x, -ufo.y)
+        ui.ufo:Show()
+    else
+        ui.ufo:Hide()
+    end
+
     for i = 1, 28 do
         local fr = invFrames[i]
         local inv = state.invaders[i]
         if inv and inv.alive then
+            local info = INV_TYPES[inv.kind or "scout"]
+            if inv.maxHp > 1 and inv.hp == 1 then
+                fr:SetVertexColor(1.0, 0.85, 0.35, 1)
+            else
+                fr:SetVertexColor(info.col[1], info.col[2], info.col[3], 1)
+            end
             fr:ClearAllPoints()
             fr:SetPoint("CENTER", ui.arena, "TOPLEFT", inv.x, -inv.y)
             fr:Show()
@@ -67,9 +129,22 @@ local function Render()
         end
     end
 
-    for i = 1, 10 do
+    for i = 1, 20 do
         local fr = pBoltFrames[i]
         local b = playerBolts[i]
+        if b then
+            fr:ClearAllPoints()
+            fr:SetPoint("CENTER", ui.arena, "TOPLEFT", b.x, -b.y)
+            fr:SetColorTexture((spreadTimer > 0) and 0.4 or 0.4, (rapidTimer > 0) and 1.0 or 0.95, (rapidTimer > 0) and 0.4 or 1.0, 1)
+            fr:Show()
+        else
+            fr:Hide()
+        end
+    end
+
+    for i = 1, 12 do
+        local fr = eBoltFrames[i]
+        local b = enemyBolts[i]
         if b then
             fr:ClearAllPoints()
             fr:SetPoint("CENTER", ui.arena, "TOPLEFT", b.x, -b.y)
@@ -79,15 +154,18 @@ local function Render()
         end
     end
 
-    for i = 1, 10 do
-        local fr = eBoltFrames[i]
-        local b = enemyBolts[i]
-        if b then
-            fr:ClearAllPoints()
-            fr:SetPoint("CENTER", ui.arena, "TOPLEFT", b.x, -b.y)
-            fr:Show()
+    for i = 1, 6 do
+        local df = dropFrames[i]
+        local d = drops[i]
+        if d then
+            local pInfo = POWERUPS[d.kind]
+            df:SetBackdropColor(pInfo.bg[1], pInfo.bg[2], pInfo.bg[3], 1)
+            df.label:SetText(pInfo.sym)
+            df:ClearAllPoints()
+            df:SetPoint("CENTER", ui.arena, "TOPLEFT", d.x, -d.y)
+            df:Show()
         else
-            fr:Hide()
+            df:Hide()
         end
     end
 
@@ -111,6 +189,11 @@ local function Render()
     if state.score > (stats.topScore or 0) then stats.topScore = state.score end
     if state.wave > (stats.bestWave or 1) then stats.bestWave = state.wave end
 
+    local pwr = ""
+    if spreadTimer > 0 then pwr = pwr .. " [Spread]" end
+    if rapidTimer > 0 then pwr = pwr .. " [Rapid]" end
+    if shieldActive then pwr = pwr .. " [Shield]" end
+
     if state.gameOver then
         ui.overlayText:SetText("GAME OVER\nClick New Game")
         ui.overlay:Show()
@@ -121,15 +204,21 @@ local function Render()
         TG:SetStatusText("Paused - Wave " .. state.wave .. " | Lives: " .. state.lives)
     else
         ui.overlay:Hide()
-        TG:SetStatusText("Wave " .. state.wave .. "  |  Lives: " .. state.lives .. "  |  Score: " .. state.score)
+        TG:SetStatusText("Wave " .. state.wave .. "  |  Lives: " .. state.lives .. "  |  Score: " .. state.score .. pwr)
     end
     ui.pauseBtn.label:SetText(state.paused and "Resume" or "Pause")
 end
 
 local function Shoot()
     if state.paused or state.gameOver or fireCd > 0 then return end
-    table.insert(playerBolts, { x = state.shipX, y = ARENA_H - 36 })
-    fireCd = 0.24
+    if spreadTimer > 0 then
+        table.insert(playerBolts, { x = state.shipX, y = ARENA_H - 36, vx = 0, vy = -300 })
+        table.insert(playerBolts, { x = state.shipX - 6, y = ARENA_H - 34, vx = -75, vy = -290 })
+        table.insert(playerBolts, { x = state.shipX + 6, y = ARENA_H - 34, vx = 75, vy = -290 })
+    else
+        table.insert(playerBolts, { x = state.shipX, y = ARENA_H - 36, vx = 0, vy = -300 })
+    end
+    fireCd = (rapidTimer > 0) and 0.11 or 0.23
 end
 
 function game:Create(parent)
@@ -153,6 +242,20 @@ function game:Create(parent)
     ship:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\astro_ship.png")
     ui.ship = ship
 
+    local shieldRing = CreateFrame("Frame", nil, arena, "BackdropTemplate")
+    shieldRing:SetSize(SHIP_SZ + 8, SHIP_SZ + 8)
+    shieldRing:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+    shieldRing:SetBackdropBorderColor(0.35, 0.95, 0.65, 0.85)
+    shieldRing:Hide()
+    ui.shieldRing = shieldRing
+
+    local ufoTex = arena:CreateTexture(nil, "ARTWORK")
+    ufoTex:SetSize(28, 18)
+    ufoTex:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\astro_invader.png")
+    ufoTex:SetVertexColor(1.0, 0.88, 0.25, 1)
+    ufoTex:Hide()
+    ui.ufo = ufoTex
+
     for i = 1, 28 do
         local tex = arena:CreateTexture(nil, "ARTWORK")
         tex:SetSize(INV_SZ, INV_SZ)
@@ -161,19 +264,35 @@ function game:Create(parent)
         invFrames[i] = tex
     end
 
-    for i = 1, 10 do
+    for i = 1, 20 do
         local pt = arena:CreateTexture(nil, "OVERLAY")
         pt:SetSize(4, 12)
-        pt:SetColorTexture(0.4, 0.95, 1.0, 1)
         pt:Hide()
         pBoltFrames[i] = pt
+    end
 
+    for i = 1, 12 do
         local et = arena:CreateTexture(nil, "OVERLAY")
         et:SetSize(4, 10)
         et:SetColorTexture(1.0, 0.35, 0.35, 1)
         et:Hide()
         eBoltFrames[i] = et
+    end
 
+    for i = 1, 6 do
+        local df = CreateFrame("Frame", nil, arena, "BackdropTemplate")
+        df:SetSize(18, 18)
+        df:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        df:SetBackdropBorderColor(1, 1, 1, 0.9)
+        local lbl = df:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        lbl:SetPoint("CENTER")
+        lbl:SetTextColor(1, 1, 1)
+        df.label = lbl
+        df:Hide()
+        dropFrames[i] = df
+    end
+
+    for i = 1, 10 do
         local xf = arena:CreateTexture(nil, "OVERLAY")
         xf:Hide()
         expFrames[i] = xf
@@ -191,19 +310,25 @@ function game:Create(parent)
     ui.overlay = overlay
     ui.overlayText = ot
 
-    -- Controls below arena
+    -- Controls below arena (holdable!)
     local ctrlY = -ARENA_H - 26
     local leftBtn = TG:CreateFlatButton(f, 44, 26, "<")
     leftBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 36, ctrlY)
-    leftBtn:SetScript("OnClick", function() if not state.paused and not state.gameOver then state.shipX = math.max(18, state.shipX - 18); Render() end end)
+    leftBtn:SetScript("OnMouseDown", function() btnMoveDir = -1 end)
+    leftBtn:SetScript("OnMouseUp", function() if btnMoveDir == -1 then btnMoveDir = 0 end end)
+    leftBtn:SetScript("OnLeave", function() if btnMoveDir == -1 then btnMoveDir = 0 end end)
 
     local rightBtn = TG:CreateFlatButton(f, 44, 26, ">")
     rightBtn:SetPoint("LEFT", leftBtn, "RIGHT", 6, 0)
-    rightBtn:SetScript("OnClick", function() if not state.paused and not state.gameOver then state.shipX = math.min(ARENA_W - 18, state.shipX + 18); Render() end end)
+    rightBtn:SetScript("OnMouseDown", function() btnMoveDir = 1 end)
+    rightBtn:SetScript("OnMouseUp", function() if btnMoveDir == 1 then btnMoveDir = 0 end end)
+    rightBtn:SetScript("OnLeave", function() if btnMoveDir == 1 then btnMoveDir = 0 end end)
 
     local fireBtn = TG:CreateFlatButton(f, 96, 26, "FIRE (Space)", { 0.22, 0.36, 0.52 })
     fireBtn:SetPoint("LEFT", rightBtn, "RIGHT", 20, 0)
-    fireBtn:SetScript("OnClick", Shoot)
+    fireBtn:SetScript("OnMouseDown", function() btnFire = true; Shoot() end)
+    fireBtn:SetScript("OnMouseUp", function() btnFire = false end)
+    fireBtn:SetScript("OnLeave", function() btnFire = false end)
 
     local pauseBtn = TG:CreateFlatButton(f, 76, 26, "Pause")
     pauseBtn:SetPoint("LEFT", fireBtn, "RIGHT", 12, 0)
@@ -214,12 +339,43 @@ function game:Create(parent)
 
     local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     tip:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
-    tip:SetText("A/D or Left/Right to move, Space to fire, P to pause.")
+    tip:SetText("Hold A/D or Left/Right to glide, Space to fire. Collect powerups!")
 
     f:SetScript("OnUpdate", function(_, elapsed)
         if not f:IsShown() or state.gameOver or state.paused then return end
         elapsed = math.min(elapsed, 0.05)
         fireCd = math.max(0, fireCd - elapsed)
+        if spreadTimer > 0 then spreadTimer = math.max(0, spreadTimer - elapsed) end
+        if rapidTimer > 0 then rapidTimer = math.max(0, rapidTimer - elapsed) end
+
+        -- Fluid hold-to-move
+        local moveDir = btnMoveDir
+        if moveDir == 0 then
+            if heldLeft and not heldRight then moveDir = -1
+            elseif heldRight and not heldLeft then moveDir = 1 end
+        end
+        if moveDir ~= 0 then
+            state.shipX = math.max(18, math.min(ARENA_W - 18, state.shipX + moveDir * 215 * elapsed))
+        end
+
+        if heldFire or btnFire then
+            Shoot()
+        end
+
+        -- Bonus UFO
+        if not ufo then
+            ufoTimer = ufoTimer - elapsed
+            if ufoTimer <= 0 then
+                ufoTimer = 12 + math.random() * 8
+                local dir = (math.random(1, 2) == 1) and 1 or -1
+                ufo = { x = (dir == 1) and -16 or (ARENA_W + 16), y = 14, dir = dir }
+            end
+        else
+            ufo.x = ufo.x + ufo.dir * 110 * elapsed
+            if ufo.x < -24 or ufo.x > ARENA_W + 24 then
+                ufo = nil
+            end
+        end
 
         -- Move invaders
         local speed = 36 + (state.wave - 1) * 8
@@ -259,7 +415,7 @@ function game:Create(parent)
         -- Enemy fire
         enemyFireTimer = enemyFireTimer - elapsed
         if enemyFireTimer <= 0 and #aliveList > 0 then
-            enemyFireTimer = math.max(0.45, 1.15 - state.wave * 0.08)
+            enemyFireTimer = math.max(0.42, 1.10 - state.wave * 0.08)
             local shooter = aliveList[math.random(1, #aliveList)]
             table.insert(enemyBolts, { x = shooter.x, y = shooter.y + 12 })
         end
@@ -268,20 +424,50 @@ function game:Create(parent)
         local i = 1
         while i <= #playerBolts do
             local b = playerBolts[i]
-            b.y = b.y - 290 * elapsed
-            local remove = (b.y < 0)
+            b.x = b.x + (b.vx or 0) * elapsed
+            b.y = b.y + (b.vy or -300) * elapsed
+            local remove = (b.y < 0 or b.x < 0 or b.x > ARENA_W)
+            if not remove and ufo and math.abs(b.x - ufo.x) < 16 and math.abs(b.y - ufo.y) < 12 then
+                state.score = state.score + 250
+                table.insert(explosions, { x = ufo.x, y = ufo.y, t = 0 })
+                MaybeDropPowerup(ufo.x, ufo.y, true)
+                ufo = nil
+                remove = true
+            end
             if not remove then
                 for _, inv in ipairs(aliveList) do
                     if math.abs(b.x - inv.x) < 14 and math.abs(b.y - inv.y) < 14 then
-                        inv.alive = false
-                        state.score = state.score + 50
+                        inv.hp = (inv.hp or 1) - 1
                         table.insert(explosions, { x = inv.x, y = inv.y, t = 0 })
+                        if inv.hp <= 0 then
+                            inv.alive = false
+                            local info = INV_TYPES[inv.kind or "scout"]
+                            state.score = state.score + info.pts
+                            MaybeDropPowerup(inv.x, inv.y, false)
+                        end
                         remove = true
                         break
                     end
                 end
             end
             if remove then table.remove(playerBolts, i) else i = i + 1 end
+        end
+
+        -- Powerup drops
+        i = 1
+        while i <= #drops do
+            local d = drops[i]
+            d.y = d.y + 95 * elapsed
+            local remove = (d.y > ARENA_H)
+            if not remove and math.abs(d.x - state.shipX) < 18 and math.abs(d.y - (ARENA_H - 22)) < 16 then
+                if d.kind == "SPREAD" then spreadTimer = 8
+                elseif d.kind == "RAPID" then rapidTimer = 8
+                elseif d.kind == "SHIELD" then shieldActive = true
+                end
+                state.score = state.score + 25
+                remove = true
+            end
+            if remove then table.remove(drops, i) else i = i + 1 end
         end
 
         -- Enemy bolts
@@ -291,9 +477,13 @@ function game:Create(parent)
             b.y = b.y + 185 * elapsed
             local remove = (b.y > ARENA_H)
             if not remove and math.abs(b.x - state.shipX) < 14 and math.abs(b.y - (ARENA_H - 22)) < 14 then
-                state.lives = state.lives - 1
                 table.insert(explosions, { x = state.shipX, y = ARENA_H - 22, t = 0 })
-                if state.lives <= 0 then state.gameOver = true end
+                if shieldActive then
+                    shieldActive = false
+                else
+                    state.lives = state.lives - 1
+                    if state.lives <= 0 then state.gameOver = true end
+                end
                 remove = true
             end
             if remove then table.remove(enemyBolts, i) else i = i + 1 end
@@ -324,6 +514,14 @@ function game:Create(parent)
     return f
 end
 
+function game:OnClearKeys()
+    heldLeft = false
+    heldRight = false
+    heldFire = false
+    btnMoveDir = 0
+    btnFire = false
+end
+
 function game:Reset()
     state.shipX = 180
     state.score = 0
@@ -334,6 +532,13 @@ function game:Reset()
     playerBolts = {}
     enemyBolts = {}
     explosions = {}
+    drops = {}
+    ufo = nil
+    ufoTimer = 9
+    spreadTimer = 0
+    rapidTimer = 0
+    shieldActive = false
+    self:OnClearKeys()
     SpawnWave()
     Render()
 end
@@ -342,6 +547,9 @@ function game:LoadState(saved)
     playerBolts = {}
     enemyBolts = {}
     explosions = {}
+    drops = {}
+    ufo = nil
+    self:OnClearKeys()
     if saved and saved.invaders then
         state.shipX = saved.shipX or 180
         state.score = saved.score or 0
@@ -367,17 +575,19 @@ function game:SaveState()
 end
 
 function game:OnHide()
+    self:OnClearKeys()
     if not state.gameOver then state.paused = true end
 end
 
 function game:OnKeyDown(key)
     if key == "LEFT" or key == "A" then
-        if not state.paused and not state.gameOver then state.shipX = math.max(18, state.shipX - 16); Render() end
+        heldLeft = true
         return true
     elseif key == "RIGHT" or key == "D" then
-        if not state.paused and not state.gameOver then state.shipX = math.min(ARENA_W - 18, state.shipX + 16); Render() end
+        heldRight = true
         return true
     elseif key == "SPACE" then
+        heldFire = true
         Shoot()
         return true
     elseif key == "P" then
@@ -385,6 +595,16 @@ function game:OnKeyDown(key)
         return true
     end
     return false
+end
+
+function game:OnKeyUp(key)
+    if key == "LEFT" or key == "A" then
+        heldLeft = false
+    elseif key == "RIGHT" or key == "D" then
+        heldRight = false
+    elseif key == "SPACE" then
+        heldFire = false
+    end
 end
 
 function game:GetStats()
