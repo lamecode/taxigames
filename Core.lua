@@ -756,12 +756,20 @@ function TG:RefreshLibraryUI()
             badge:SetPoint("BOTTOM", btn, "BOTTOM", 0, 3)
             btn.badge = badge
 
-            local favBtn = self:CreateFlatButton(btn, 20, 15, "*", { 0.16, 0.16, 0.22 })
+            local favBtn = self:CreateFlatButton(btn, 20, 18, "", { 0.16, 0.16, 0.22 })
             favBtn:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+            local favIcon = favBtn:CreateTexture(nil, "OVERLAY")
+            favIcon:SetSize(14, 14)
+            favIcon:SetPoint("CENTER")
+            favBtn.icon = favIcon
             btn.favBtn = favBtn
 
-            local hideBtn = self:CreateFlatButton(btn, 22, 15, "H", { 0.22, 0.16, 0.18 })
+            local hideBtn = self:CreateFlatButton(btn, 20, 18, "", { 0.18, 0.20, 0.26 })
             hideBtn:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -2, -2)
+            local hideIcon = hideBtn:CreateTexture(nil, "OVERLAY")
+            hideIcon:SetSize(15, 15)
+            hideIcon:SetPoint("CENTER")
+            hideBtn.icon = hideIcon
             btn.hideBtn = hideBtn
 
             btn:SetScript("OnEnter", function(self)
@@ -773,8 +781,8 @@ function TG:RefreshLibraryUI()
                 end
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine("Click tile: Play game", 0.7, 0.9, 1)
-                GameTooltip:AddLine("Top-left [*]: Set/unset Favorite", 1, 0.82, 0)
-                GameTooltip:AddLine("Top-right [H/S]: Hide/Show in random rotation", 0.8, 0.8, 0.8)
+                GameTooltip:AddLine("Top-left Star: Set/unset Favorite", 1, 0.82, 0)
+                GameTooltip:AddLine("Top-right Eye: Hide/Show in random rotation", 0.8, 0.8, 0.8)
                 GameTooltip:Show()
             end)
             btn:SetScript("OnLeave", function(self)
@@ -809,23 +817,23 @@ function TG:RefreshLibraryUI()
         local isFav = self:IsGameFavorite(game.id)
 
         if isFav then
-            btn.favBtn:SetBackdropColor(0.55, 0.42, 0.10, 0.95)
-            btn.favBtn.label:SetTextColor(1.0, 0.92, 0.35)
+            btn.favBtn:SetBackdropColor(0.42, 0.32, 0.10, 0.95)
+            btn.favBtn.icon:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\star_filled.png")
         else
-            btn.favBtn:SetBackdropColor(0.16, 0.16, 0.22, 0.95)
-            btn.favBtn.label:SetTextColor(0.65, 0.65, 0.70)
+            btn.favBtn:SetBackdropColor(0.14, 0.15, 0.20, 0.95)
+            btn.favBtn.icon:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\star_hollow.png")
         end
 
         if isHidden then
             btn.title:SetTextColor(0.50, 0.52, 0.56)
             btn.icon:SetAlpha(0.45)
-            btn.hideBtn.label:SetText("S")
-            btn.hideBtn:SetBackdropColor(0.38, 0.16, 0.16, 0.95)
+            btn.hideBtn.icon:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\eye_closed.png")
+            btn.hideBtn:SetBackdropColor(0.32, 0.14, 0.14, 0.95)
         else
             btn.title:SetTextColor(1.0, 0.85, 0.30)
             btn.icon:SetAlpha(1.0)
-            btn.hideBtn.label:SetText("H")
-            btn.hideBtn:SetBackdropColor(0.18, 0.20, 0.26, 0.95)
+            btn.hideBtn.icon:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\eye_open.png")
+            btn.hideBtn:SetBackdropColor(0.14, 0.16, 0.22, 0.95)
         end
 
         btn.favBtn:SetScript("OnClick", function()
