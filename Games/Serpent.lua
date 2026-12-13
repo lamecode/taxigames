@@ -24,7 +24,15 @@ local tickTimer = 0
 local pulseTime = 0
 local eatFlashTimer = 0
 local cells = {}
+local sprites = {}
 local ui = {}
+
+local HEAD_ROT = {
+    UP = 0,
+    DOWN = math.pi,
+    LEFT = math.pi / 2,
+    RIGHT = -math.pi / 2,
+}
 
 local OPPOSITE = {
     UP = "DOWN",
@@ -58,29 +66,40 @@ local function Render()
     for r = 1, SIZE do
         for c = 1, SIZE do
             cells[r][c]:SetColorTexture(0.08, 0.09, 0.13, 1)
+            sprites[r][c]:Hide()
         end
     end
 
     if state.food then
         local fr, fc = state.food[1], state.food[2]
-        if cells[fr] and cells[fr][fc] then
+        if sprites[fr] and sprites[fr][fc] then
+            local sp = sprites[fr][fc]
             local p = 0.78 + 0.22 * math.sin(pulseTime * 5)
-            cells[fr][fc]:SetColorTexture(0.95 * p, 0.32 * p, 0.28 * p, 1)
+            sp:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\snake_orb.png")
+            sp:SetRotation(0)
+            sp:SetVertexColor(1, 1, 1, p)
+            sp:Show()
         end
     end
 
     for i, seg in ipairs(state.snake) do
         local r, c = seg[1], seg[2]
-        if cells[r] and cells[r][c] then
+        if sprites[r] and sprites[r][c] then
+            local sp = sprites[r][c]
             if i == 1 then
+                sp:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\snake_head.png")
+                sp:SetRotation(HEAD_ROT[state.dir] or 0)
                 if eatFlashTimer > 0 then
-                    cells[r][c]:SetColorTexture(0.75, 1.0, 0.80, 1)
+                    sp:SetVertexColor(1.0, 1.0, 0.75, 1)
                 else
-                    cells[r][c]:SetColorTexture(0.35, 0.95, 0.55, 1)
+                    sp:SetVertexColor(1, 1, 1, 1)
                 end
             else
-                cells[r][c]:SetColorTexture(0.20, 0.70, 0.38, 1)
+                sp:SetTexture("Interface\\AddOns\\TaxiGames\\assets\\snake_body.png")
+                sp:SetRotation(0)
+                sp:SetVertexColor(1, 1, 1, 1)
             end
+            sp:Show()
         end
     end
 
@@ -183,11 +202,18 @@ function game:Create(parent)
 
     for r = 1, SIZE do
         cells[r] = {}
+        sprites[r] = {}
         for c = 1, SIZE do
             local tex = board:CreateTexture(nil, "ARTWORK")
             tex:SetSize(CELL - 1, CELL - 1)
             tex:SetPoint("TOPLEFT", board, "TOPLEFT", 2 + (c - 1) * CELL, -2 - (r - 1) * CELL)
             cells[r][c] = tex
+
+            local sp = board:CreateTexture(nil, "OVERLAY")
+            sp:SetSize(CELL, CELL)
+            sp:SetPoint("CENTER", tex, "CENTER")
+            sp:Hide()
+            sprites[r][c] = sp
         end
     end
 
@@ -237,9 +263,9 @@ function game:Create(parent)
         if eatFlashTimer > 0 then
             eatFlashTimer = math.max(0, eatFlashTimer - elapsed)
         end
-        if state.food and cells[state.food[1]] and cells[state.food[1]][state.food[2]] then
+        if state.food and sprites[state.food[1]] and sprites[state.food[1]][state.food[2]] then
             local p = 0.78 + 0.22 * math.sin(pulseTime * 5)
-            cells[state.food[1]][state.food[2]]:SetColorTexture(0.95 * p, 0.32 * p, 0.28 * p, 1)
+            sprites[state.food[1]][state.food[2]]:SetVertexColor(1, 1, 1, p)
         end
         local speed = math.max(0.08, 0.18 - math.floor(state.score / 50) * 0.01)
         tickTimer = tickTimer + elapsed
