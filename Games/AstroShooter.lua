@@ -123,7 +123,7 @@ local function Render()
         local inv = state.invaders[i]
         if inv and inv.alive then
             local info = INV_TYPES[inv.kind or "scout"]
-            if inv.maxHp > 1 and inv.hp == 1 then
+            if (inv.maxHp or 1) > 1 and (inv.hp or 1) == 1 then
                 fr:SetVertexColor(1.0, 0.85, 0.35, 1)
             else
                 fr:SetVertexColor(info.col[1], info.col[2], info.col[3], 1)
