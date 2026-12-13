@@ -13,23 +13,38 @@ local RUNE_STYLES = {
     [5] = { bg = { 0.92, 0.76, 0.20 }, sym = "^" }, -- Topaz
 }
 
+local GEM_ICONS = {
+    [1] = "Interface\\AddOns\\TaxiGames\\assets\\gem_1.png",
+    [2] = "Interface\\AddOns\\TaxiGames\\assets\\gem_2.png",
+    [3] = "Interface\\AddOns\\TaxiGames\\assets\\gem_3.png",
+    [4] = "Interface\\AddOns\\TaxiGames\\assets\\gem_4.png",
+    [5] = "Interface\\AddOns\\TaxiGames\\assets\\gem_5.png",
+}
+
+local RACCOON_ICONS = {
+    [1] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_1.png",
+    [2] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_2.png",
+    [3] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_3.png",
+    [4] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_4.png",
+    [5] = "Interface\\AddOns\\TaxiGames\\assets\\raccoon_5.png",
+}
+
 local POWER_ICONS = {
-    ROW   = "Interface\\AddOns\\TaxiGames\\assets\\rocket_horizontal.png",
-    COL   = "Interface\\AddOns\\TaxiGames\\assets\\rocket_vertical.png",
-    BOMB  = "Interface\\AddOns\\TaxiGames\\assets\\bomb.png",
-    COLOR = "Interface\\AddOns\\TaxiGames\\assets\\candy.png",
+    ROW  = "Interface\\AddOns\\TaxiGames\\assets\\saw_horizontal.png",
+    COL  = "Interface\\AddOns\\TaxiGames\\assets\\saw_vertical.png",
+    BOMB = "Interface\\AddOns\\TaxiGames\\assets\\tnt_bomb.png",
 }
 
 local game = {
     id = "rune_match",
-    name = "Runelocked Match",
-    description = "Swap orbs to match 3+ and trigger Candy-style powerups.",
-    tutorial = "Swap two adjacent orbs to line up 3 or more of the same color.\n\n" ..
+    name = "Gem Crush Saga",
+    description = "Match 3+ gems and trigger Chainsaw, TNT & Raccoon powerups.",
+    tutorial = "Swap two adjacent gems to match 3 or more of the same color.\n\n" ..
                "Powerups:\n" ..
-               "• Match 4: Row or Column Rocket Blaster (clears an entire line)\n" ..
-               "• L or T Match: Bomb (explodes a 3x3 area)\n" ..
-               "• Match 5: Prismatic Candy (swap with any orb to clear all of that color!)\n\n" ..
-               "Tip: Enable Colorblind Mode in Options -> AddOns -> TaxiGames to show symbols on orbs.",
+               "• Match 4: Chainsaw (clears an entire row or column along the arrows)\n" ..
+               "• L or T Match: TNT Dynamite (3x3 explosion)\n" ..
+               "• Match 5: Bandit Raccoon (recolors to the target gem & steals all gems of that color!)\n\n" ..
+               "Tip: Enable Colorblind Mode in Options -> AddOns -> TaxiGames for symbols.",
 }
 
 local state = {
@@ -78,33 +93,41 @@ local function StyleOrbButton(btn, orb, isSelected)
 
     local cb = TG:IsColorblind()
     local text = ""
-    local iconPath = orb.power and POWER_ICONS[orb.power]
+    local style = RUNE_STYLES[orb.color] or RUNE_STYLES[3]
+    local iconPath
+    local iconScale = 0.84
 
     if orb.power == "COLOR" then
-        btn:SetBackdropColor(0.22, 0.16, 0.34, 1)
+        local cIdx = (orb.color and orb.color >= 1 and orb.color <= NUM_COLORS) and orb.color or 3
+        local sc = RUNE_STYLES[cIdx]
+        btn:SetBackdropColor(sc.bg[1] * 0.30, sc.bg[2] * 0.30, sc.bg[3] * 0.30, 1)
         btn:SetBackdropBorderColor(1.0, 0.88, 0.30, 1)
-        btn.label:SetTextColor(1.0, 0.92, 0.45)
-    else
-        local style = RUNE_STYLES[orb.color] or RUNE_STYLES[1]
-        btn:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], 1)
-        btn.label:SetTextColor(1, 1, 1)
-
+        iconPath = RACCOON_ICONS[cIdx]
+        iconScale = 0.90
+    elseif orb.power then
+        btn:SetBackdropColor(style.bg[1] * 0.35, style.bg[2] * 0.35, style.bg[3] * 0.35, 1)
         if orb.power == "ROW" or orb.power == "COL" then
             btn:SetBackdropBorderColor(0.95, 0.95, 1.0, 1)
-        elseif orb.power == "BOMB" then
-            btn:SetBackdropBorderColor(1.0, 0.65, 0.15, 1)
-        elseif cb then
-            btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
-            text = style.sym
         else
-            btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
+            btn:SetBackdropBorderColor(1.0, 0.65, 0.15, 1)
+        end
+        iconPath = POWER_ICONS[orb.power]
+        iconScale = 0.86
+    else
+        btn:SetBackdropColor(0.10, 0.11, 0.15, 0.92)
+        btn:SetBackdropBorderColor(0.22, 0.25, 0.32, 0.9)
+        iconPath = GEM_ICONS[orb.color] or GEM_ICONS[1]
+        iconScale = 0.84
+        if cb then
+            text = style.sym
+            btn.label:SetTextColor(1, 1, 1)
         end
     end
 
     if btn.powerIcon then
         if iconPath then
             btn.powerIcon:SetTexture(iconPath)
-            btn.powerIcon:SetSize(CELL * 0.8, CELL * 0.8)
+            btn.powerIcon:SetSize(CELL * iconScale, CELL * iconScale)
             btn.powerIcon:Show()
         else
             btn.powerIcon:Hide()
@@ -317,7 +340,7 @@ local function ExpandPowerups(clearMap)
                         end
                     end
                 elseif orb.power == "COLOR" then
-                    local targetColor = math.random(1, NUM_COLORS)
+                    local targetColor = (orb.color and orb.color >= 1 and orb.color <= NUM_COLORS) and orb.color or math.random(1, NUM_COLORS)
                     for rr = 1, SIZE do
                         for cc = 1, SIZE do
                             if state.grid[rr][cc] and state.grid[rr][cc].color == targetColor then
@@ -387,7 +410,7 @@ local function ProcessMatchesOrFinish()
         if grp.len >= 5 then
             local sr, sc = PickSpawnCell(grp.cells)
             if not usedSpawn[sr .. "," .. sc] then
-                table.insert(spawns, { sr, sc, MakeOrb(0, "COLOR") })
+                table.insert(spawns, { sr, sc, MakeOrb(grp.color, "COLOR") })
                 usedSpawn[sr .. "," .. sc] = true
             end
         elseif grp.len == 4 then
@@ -403,7 +426,7 @@ local function ProcessMatchesOrFinish()
         if grp.len >= 5 then
             local sr, sc = PickSpawnCell(grp.cells)
             if not usedSpawn[sr .. "," .. sc] then
-                table.insert(spawns, { sr, sc, MakeOrb(0, "COLOR") })
+                table.insert(spawns, { sr, sc, MakeOrb(grp.color, "COLOR") })
                 usedSpawn[sr .. "," .. sc] = true
             end
         elseif grp.len == 4 then
@@ -574,7 +597,10 @@ local function TrySwap(r1, c1, r2, c2)
             for c = 1, SIZE do specialClear[r][c] = true end
         end
     elseif o1.power == "COLOR" or o2.power == "COLOR" then
-        local targetColor = (o1.power == "COLOR") and o2.color or o1.color
+        local racOrb = (o1.power == "COLOR") and o1 or o2
+        local otherOrb = (o1.power == "COLOR") and o2 or o1
+        local targetColor = (otherOrb.color and otherOrb.color >= 1 and otherOrb.color <= NUM_COLORS) and otherOrb.color or 3
+        racOrb.color = targetColor -- Recolor raccoon mask & bag to the color it destroys!
         specialClear = {}
         for r = 1, SIZE do
             specialClear[r] = {}
