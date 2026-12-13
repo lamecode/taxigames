@@ -218,22 +218,37 @@ function game:Create(parent)
 
     f:SetScript("OnUpdate", function(_, elapsed)
         if not f:IsShown() or state.gameOver or state.paused then return end
+        elapsed = math.min(elapsed, 0.05)
         fireCd = math.max(0, fireCd - elapsed)
 
         -- Move invaders
         local speed = 36 + (state.wave - 1) * 8
-        local hitEdge = false
+        local minX, maxX = ARENA_W, 0
         local aliveList = {}
         for _, inv in ipairs(state.invaders) do
             if inv.alive then
                 inv.x = inv.x + state.invDir * speed * elapsed
-                if inv.x < 20 or inv.x > ARENA_W - 20 then hitEdge = true end
+                if inv.x < minX then minX = inv.x end
+                if inv.x > maxX then maxX = inv.x end
                 table.insert(aliveList, inv)
             end
         end
+
+        local shiftX = 0
+        local hitEdge = false
+        if state.invDir > 0 and maxX >= ARENA_W - 20 then
+            shiftX = (ARENA_W - 20) - maxX
+            state.invDir = -1
+            hitEdge = true
+        elseif state.invDir < 0 and minX <= 20 then
+            shiftX = 20 - minX
+            state.invDir = 1
+            hitEdge = true
+        end
+
         if hitEdge then
-            state.invDir = -state.invDir
             for _, inv in ipairs(aliveList) do
+                inv.x = inv.x + shiftX
                 inv.y = inv.y + 12
                 if inv.y >= ARENA_H - 36 then
                     state.gameOver = true
