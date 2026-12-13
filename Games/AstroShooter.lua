@@ -12,23 +12,25 @@ local INV_TYPES = {
 }
 
 local POWERUPS = {
-    SPREAD = { sym = "T", bg = { 0.16, 0.55, 0.85 }, label = "Triple Shot" },
-    RAPID  = { sym = "R", bg = { 0.85, 0.62, 0.14 }, label = "Rapid Fire" },
-    SHIELD = { sym = "+", bg = { 0.20, 0.78, 0.42 }, label = "Shield" },
+    SPREAD = { icon = "Interface\\AddOns\\TaxiGames\\assets\\power_spread.png", label = "Triple Shot" },
+    RAPID  = { icon = "Interface\\AddOns\\TaxiGames\\assets\\power_rapid.png",  label = "Rapid Fire" },
+    SHIELD = { icon = "Interface\\AddOns\\TaxiGames\\assets\\power_shield.png", label = "Shield" },
 }
 local POWERUP_KEYS = { "SPREAD", "RAPID", "SHIELD" }
 
 local game = {
     id = "astro_shooter",
     name = "Astro Shooter",
-    description = "Arcade space shooter with enemy tiers, UFOs, and powerups.",
+    description = "Arcade space shooter with enemy special attacks & powerups.",
     tutorial = "Blast incoming alien waves before they reach the bottom!\n\n" ..
                "Controls:\n" ..
                "• Hold A/D or Left/Right (or buttons) to glide\n" ..
                "• Hold Space (or FIRE) to shoot continuously\n\n" ..
-               "Powerups:\n" ..
-               "• [T] Triple Shot  |  [R] Rapid Fire  |  [+] Energy Shield\n" ..
-               "• Bonus Gold UFOs always drop a powerup!",
+               "Enemy Specials:\n" ..
+               "• Green Scouts: Standard laser\n" ..
+               "• Purple Cruisers: Aimed diagonal plasma\n" ..
+               "• Red Dreadnoughts (2 HP): 3-way spread volley\n\n" ..
+               "Powerups: Triple Shot, Rapid Fire, Energy Shield (rare drops!).",
 }
 
 local state = {
@@ -52,6 +54,7 @@ local ufoTimer = 9
 local spreadTimer = 0
 local rapidTimer = 0
 local shieldActive = false
+local dropCooldown = 0
 
 local heldLeft = false
 local heldRight = false
@@ -89,10 +92,13 @@ local function SpawnWave()
     end
 end
 
-local function MaybeDropPowerup(x, y, guaranteed)
-    if guaranteed or math.random() < 0.22 then
+local function MaybeDropPowerup(x, y, isUfo)
+    if dropCooldown > 0 then return end
+    local chance = isUfo and 0.60 or 0.06
+    if math.random() < chance then
         local k = POWERUP_KEYS[math.random(1, #POWERUP_KEYS)]
         table.insert(drops, { x = x, y = y, kind = k })
+        dropCooldown = 5.0
     end
 end
 
@@ -149,14 +155,19 @@ local function Render()
         end
     end
 
-    for i = 1, 12 do
+    for i = 1, 18 do
         local fr = eBoltFrames[i]
         local b = enemyBolts[i]
-        if b then
+        if fr and b then
             fr:ClearAllPoints()
             fr:SetPoint("CENTER", ui.arena, "TOPLEFT", b.x, -b.y)
+            if b.col then
+                fr:SetColorTexture(b.col[1], b.col[2], b.col[3], 1)
+            else
+                fr:SetColorTexture(1.0, 0.35, 0.35, 1)
+            end
             fr:Show()
-        else
+        elseif fr then
             fr:Hide()
         end
     end
@@ -166,8 +177,7 @@ local function Render()
         local d = drops[i]
         if d then
             local pInfo = POWERUPS[d.kind]
-            df:SetBackdropColor(pInfo.bg[1], pInfo.bg[2], pInfo.bg[3], 1)
-            df.label:SetText(pInfo.sym)
+            df:SetTexture(pInfo.icon)
             df:ClearAllPoints()
             df:SetPoint("CENTER", ui.arena, "TOPLEFT", d.x, -d.y)
             df:Show()
@@ -278,23 +288,17 @@ function game:Create(parent)
         pBoltFrames[i] = pt
     end
 
-    for i = 1, 12 do
+    for i = 1, 18 do
         local et = arena:CreateTexture(nil, "OVERLAY")
-        et:SetSize(4, 10)
+        et:SetSize(5, 11)
         et:SetColorTexture(1.0, 0.35, 0.35, 1)
         et:Hide()
         eBoltFrames[i] = et
     end
 
     for i = 1, 6 do
-        local df = CreateFrame("Frame", nil, arena, "BackdropTemplate")
-        df:SetSize(18, 18)
-        df:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        df:SetBackdropBorderColor(1, 1, 1, 0.9)
-        local lbl = df:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        lbl:SetPoint("CENTER")
-        lbl:SetTextColor(1, 1, 1)
-        df.label = lbl
+        local df = arena:CreateTexture(nil, "OVERLAY")
+        df:SetSize(22, 22)
         df:Hide()
         dropFrames[i] = df
     end
@@ -352,6 +356,7 @@ function game:Create(parent)
         if not f:IsShown() or state.gameOver or state.paused then return end
         elapsed = math.min(elapsed, 0.05)
         fireCd = math.max(0, fireCd - elapsed)
+        if dropCooldown > 0 then dropCooldown = math.max(0, dropCooldown - elapsed) end
         if spreadTimer > 0 then spreadTimer = math.max(0, spreadTimer - elapsed) end
         if rapidTimer > 0 then rapidTimer = math.max(0, rapidTimer - elapsed) end
 
@@ -373,12 +378,17 @@ function game:Create(parent)
         if not ufo then
             ufoTimer = ufoTimer - elapsed
             if ufoTimer <= 0 then
-                ufoTimer = 12 + math.random() * 8
+                ufoTimer = 14 + math.random() * 8
                 local dir = (math.random(1, 2) == 1) and 1 or -1
-                ufo = { x = (dir == 1) and -16 or (ARENA_W + 16), y = 14, dir = dir }
+                ufo = { x = (dir == 1) and -16 or (ARENA_W + 16), y = 14, dir = dir, bombCd = 1.1 }
             end
         else
-            ufo.x = ufo.x + ufo.dir * 110 * elapsed
+            ufo.x = ufo.x + ufo.dir * 115 * elapsed
+            ufo.bombCd = ufo.bombCd - elapsed
+            if ufo.bombCd <= 0 and ufo.x > 20 and ufo.x < ARENA_W - 20 then
+                ufo.bombCd = 1.2
+                table.insert(enemyBolts, { x = ufo.x, y = ufo.y + 10, vx = 0, vy = 245, col = { 1.0, 0.88, 0.25 } })
+            end
             if ufo.x < -24 or ufo.x > ARENA_W + 24 then
                 ufo = nil
             end
@@ -419,12 +429,27 @@ function game:Create(parent)
             end
         end
 
-        -- Enemy fire
+        -- Enemy fire (special attacks per enemy type)
         enemyFireTimer = enemyFireTimer - elapsed
         if enemyFireTimer <= 0 and #aliveList > 0 then
-            enemyFireTimer = math.max(0.42, 1.10 - state.wave * 0.08)
+            enemyFireTimer = math.max(0.45, 1.10 - state.wave * 0.08)
             local shooter = aliveList[math.random(1, #aliveList)]
-            table.insert(enemyBolts, { x = shooter.x, y = shooter.y + 12 })
+            local kind = shooter.kind or "scout"
+            if kind == "dreadnought" then
+                -- 3-way spread volley
+                for _, vx in ipairs({ -58, 0, 58 }) do
+                    table.insert(enemyBolts, { x = shooter.x, y = shooter.y + 12, vx = vx, vy = 175, col = { 1.0, 0.55, 0.20 } })
+                end
+            elseif kind == "cruiser" then
+                -- Aimed diagonal plasma toward player
+                local dx = state.shipX - shooter.x
+                local dy = (ARENA_H - 22) - shooter.y
+                local len = math.sqrt(dx * dx + dy * dy)
+                table.insert(enemyBolts, { x = shooter.x, y = shooter.y + 12, vx = (dx / len) * 210, vy = (dy / len) * 210, col = { 0.90, 0.40, 1.0 } })
+            else
+                -- Standard Scout laser
+                table.insert(enemyBolts, { x = shooter.x, y = shooter.y + 12, vx = 0, vy = 185, col = { 1.0, 0.35, 0.35 } })
+            end
         end
 
         -- Player bolts
@@ -467,8 +492,8 @@ function game:Create(parent)
             d.y = d.y + 95 * elapsed
             local remove = (d.y > ARENA_H)
             if not remove and math.abs(d.x - state.shipX) < 18 and math.abs(d.y - (ARENA_H - 22)) < 16 then
-                if d.kind == "SPREAD" then spreadTimer = 8
-                elseif d.kind == "RAPID" then rapidTimer = 8
+                if d.kind == "SPREAD" then spreadTimer = 6
+                elseif d.kind == "RAPID" then rapidTimer = 6
                 elseif d.kind == "SHIELD" then shieldActive = true
                 end
                 state.score = state.score + 25
@@ -481,8 +506,9 @@ function game:Create(parent)
         i = 1
         while i <= #enemyBolts do
             local b = enemyBolts[i]
-            b.y = b.y + 185 * elapsed
-            local remove = (b.y > ARENA_H)
+            b.x = b.x + (b.vx or 0) * elapsed
+            b.y = b.y + (b.vy or 185) * elapsed
+            local remove = (b.y > ARENA_H or b.x < 0 or b.x > ARENA_W)
             if not remove and math.abs(b.x - state.shipX) < 14 and math.abs(b.y - (ARENA_H - 22)) < 14 then
                 table.insert(explosions, { x = state.shipX, y = ARENA_H - 22, t = 0 })
                 if shieldActive then
